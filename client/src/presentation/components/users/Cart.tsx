@@ -27,7 +27,6 @@ const CartPage = () => {
   const [error, setError] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage] = useState(5);
-  const studentId = localStorage.getItem('userId');
 
   useEffect(() => {
     const fetchCartItems = async () => {
@@ -78,13 +77,8 @@ const CartPage = () => {
 
   const handlePaymentSelection = async () => {
     try {
-      const paymentData = cartItems.map((item) => ({
-        studentId: studentId,
-        courseId: item.course[0]._id,
-        courseFee: item.course[0].courseFee,
-        title: item.course[0].title,
-        thumbnail: item.course[0].thumbnail,
-      }));
+      // Only what is being bought: the server looks up the prices.
+      const paymentData = cartItems.map((item) => ({ courseId: item.course[0]._id }));
 
       const response = await api.post(`/user/stripepayment`, { cartItems: paymentData });
       if (response.data.url) {
@@ -92,13 +86,15 @@ const CartPage = () => {
       } else {
         toast.error('Failed to initiate payment. Please try again.');
       }
-    } catch {
-      toast.error('Payment processing failed. Please try again.');
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Payment processing failed. Please try again.');
     }
   };
 
   const calculateTotalAmount = () => {
-    return cartItems.reduce((total, item) => total + item.course[0].courseFee, 0);
+    // Display only. Added in whole paise, so that decimal fees do not show as 59.96999999999999.
+    const paise = cartItems.reduce((total, item) => total + Math.round(item.course[0].courseFee * 100), 0);
+    return (paise / 100).toFixed(2);
   };
 
   const indexOfLastItem = currentPage * itemsPerPage;

@@ -62,7 +62,8 @@ export const adminRepository: IAdminRepository = {
     const totalCourses = await Course.countDocuments();
     const totalInstructors = await Instructor.countDocuments();
     const orders = await orderModel.find({ status: 'completed' });
-    const totalRevenue = orders.reduce((sum, order) => sum + order.amount, 0);
+    // Adding decimals drifts by tiny fractions, so the sum is rounded back to whole paise.
+    const totalRevenue = Math.round(orders.reduce((sum, order) => sum + order.amount, 0) * 100) / 100;
 
     return {
       totalUsers,

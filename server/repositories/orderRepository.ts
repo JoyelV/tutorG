@@ -1,8 +1,8 @@
-import orderModel from "../models/Orders";
+import orderModel, { PAID } from "../models/Orders";
 
 export class OrderRepository {
   async findOrdersByUserId(userId: string) {
-    return await orderModel.find({ studentId: userId }).populate("courseId", "title thumbnail courseFee level");
+    return await orderModel.find({ studentId: userId, ...PAID }).populate("courseId", "title thumbnail courseFee level");
   }
 
   async findEnrolledOrders(userId: string, page: number, limit: number, sortBy: string, sortDirection: string) {
@@ -10,7 +10,7 @@ export class OrderRepository {
     const sortOptions: any = {};
     sortOptions[sortBy] = sortDirection === 'asc' ? 1 : -1;
 
-    return await orderModel.find({ studentId: userId })
+    return await orderModel.find({ studentId: userId, ...PAID })
       .populate('courseId', 'title')
       .populate('tutorId', 'username')
       .sort(sortOptions)
@@ -19,12 +19,12 @@ export class OrderRepository {
   }
 
   async countOrdersByUserId(userId: string) {
-    return await orderModel.countDocuments({ studentId: userId });
+    return await orderModel.countDocuments({ studentId: userId, ...PAID });
   }
 
   async findOrders(page: number, limit: number) {
     return await orderModel
-      .find()
+      .find(PAID)
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -34,11 +34,11 @@ export class OrderRepository {
   }
 
   async countAllOrders() {
-    return await orderModel.countDocuments();
+    return await orderModel.countDocuments(PAID);
   }
 
   async countTotalOrders() {
-    return await orderModel.find();
+    return await orderModel.find(PAID);
   }
 
   async findOrderById(orderId: string) {
@@ -51,7 +51,7 @@ export class OrderRepository {
 
   async findOrdersBySessionId(sessionId: string, studentId: string) {
     return await orderModel
-      .find({ sessionId, studentId })
+      .find({ sessionId, studentId, ...PAID })
       .populate("studentId", "username email image")
       .populate("courseId", "title subtitle subCategory language thumbnail description")
       .populate("tutorId", "username email image");
@@ -59,7 +59,7 @@ export class OrderRepository {
 
   async getOrdersByStudentId(studentId: string) {
     return await orderModel
-      .find({ studentId })
+      .find({ studentId, ...PAID })
       .populate('tutorId', 'username image onlineStatus')
       .exec();
   }

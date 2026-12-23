@@ -1,5 +1,4 @@
 import request from 'supertest';
-import Stripe from 'stripe';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import app from '../app';
 import Cart from '../models/Cart';
@@ -7,13 +6,12 @@ import Course from '../models/Course';
 import Lesson from '../models/Lesson';
 import Message from '../models/Message';
 import Notification from '../models/Notification';
-import Orders from '../models/Orders';
+import Orders, { PAID } from '../models/Orders';
 import Progress from '../models/Progress';
 import Quiz from '../models/Quiz';
 import RateInstructor from '../models/RateInstructor';
 import Wishlist from '../models/wishlist';
 import { as, ids, mockAccounts, query } from './helpers/accounts';
-import { testEnv } from './helpers/testEnv';
 
 vi.mock('../middlewares/rateLimiter', () => {
   const pass = (_req: any, _res: any, next: any) => next();
@@ -97,7 +95,7 @@ describe('orders', () => {
   it('only ever searches the caller\'s own orders', async () => {
     const find = vi.spyOn(Orders, 'find').mockReturnValue(query([]));
     const res = await request(app).get('/api/user/getorders?session_id=cs_1').set(as.otherStudent());
-    expect(find).toHaveBeenCalledWith({ sessionId: 'cs_1', studentId: ids.otherStudent });
+    expect(find).toHaveBeenCalledWith({ sessionId: 'cs_1', studentId: ids.otherStudent, ...PAID });
     expect(res.status).toBe(404);
   });
 });
@@ -122,7 +120,7 @@ describe('messages', () => {
   });
 });
 
-describe('cart, wishlist and checkout act for the logged-in student', () => {
+describe('cart and wishlist act for the logged-in student', () => {
   it.each([
     ['/api/user/cart', Cart], ['/api/user/wishlist', Wishlist],
   ] as const)('POST %s ignores a userId in the body', async (path, model: any) => {
@@ -145,15 +143,6 @@ describe('cart, wishlist and checkout act for the logged-in student', () => {
     const res = await request(app).delete(path + LESSON).set(as.otherStudent());
     expect(res.status).toBe(404);
     expect(remove).toHaveBeenCalledWith({ _id: LESSON, user: ids.otherStudent });
-  });
-
-  it('records the logged-in student as the buyer', async () => {
-    const sessions = Object.getPrototypeOf(new Stripe(testEnv.STRIPE_SECRET_KEY).checkout.sessions);
-    const create = vi.spyOn(sessions, 'create').mockResolvedValue({ url: 'https://stripe.test' } as any);
-    await request(app).post('/api/user/stripepayment').set(as.student())
-      .send({ cartItems: [{ courseId: COURSE, studentId: ids.otherStudent, courseFee: 10, title: 'Node' }] });
-    const { metadata } = create.mock.calls[0][0] as any;
-    expect(JSON.parse(metadata.cartItems)).toEqual([{ courseId: COURSE, studentId: ids.student }]);
   });
 });
 
@@ -208,7 +197,7 @@ it('only lets people who bought from an instructor rate them', async () => {
   const save = vi.spyOn(RateInstructor.prototype, 'save');
   const res = await request(app).put(`/api/user/instructorRating/${ids.tutor}`).set(as.student()).send({ rating: 1 });
   expect(res.status).toBe(404);
-  expect(exists).toHaveBeenCalledWith({ studentId: ids.student, tutorId: ids.tutor });
+  expect(exists).toHaveBeenCalledWith({ studentId: ids.student, tutorId: ids.tutor, ...PAID });
   expect(save).not.toHaveBeenCalled();
 });
 

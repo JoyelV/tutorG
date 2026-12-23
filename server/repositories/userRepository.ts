@@ -2,7 +2,7 @@ import User from '../models/User';
 import { IUser } from '../entities/IUser';
 import Course from '../models/Course';
 import Instructor from '../models/Instructor';
-import Order from '../models/Orders';
+import Order, { PAID } from '../models/Orders';
 import Message from '../models/Message';
 
 export const userRepository = {
@@ -68,11 +68,13 @@ export const getStudentsByInstructorRepository = async (instructorId: string, pa
   const totalStudents = await Order.countDocuments({
     tutorId: instructorId,
     studentId: { $ne: null },
+    ...PAID,
   });
 
   const students = await Order.find({
     tutorId: instructorId,
     studentId: { $ne: null },
+    ...PAID,
   })
     .populate('studentId', 'username email phone image gender')
     .populate('courseId', 'title level')
@@ -91,6 +93,7 @@ export const getStudentsChatRepository = async (instructorId: string) => {
   return Order.find({
     tutorId: instructorId,
     studentId: { $ne: null },
+    ...PAID,
   })
     .populate('studentId', 'username email phone image gender onlineStatus')
     .populate('courseId', 'title level');

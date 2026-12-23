@@ -7,20 +7,25 @@ export const STUDENT_ID = 'b'.repeat(24);
 export const COURSE_ID = '1'.repeat(24);
 export const TUTOR_ID = 'a'.repeat(24);
 
+export const CHECKOUT_ID = '00000000-0000-4000-8000-000000000001';
+
 type Metadata = Record<string, string>;
 
-export const checkoutCompleted = (metadata: Metadata) => ({
+export const checkoutCompleted = (metadata: Metadata, session = {}) => ({
   id: 'evt_test_1',
   object: 'event',
   type: 'checkout.session.completed',
-  data: { object: { id: 'cs_test_1', object: 'checkout.session', payment_status: 'paid', metadata } },
+  data: {
+    object: {
+      id: 'cs_test_1', object: 'checkout.session', payment_status: 'paid', currency: 'inr', amount_total: 50000,
+      metadata, ...session,
+    },
+  },
 });
 
-export const coursePurchase = () =>
-  checkoutCompleted({
-    type: 'course_purchase',
-    cartItems: JSON.stringify([{ courseId: COURSE_ID, studentId: STUDENT_ID }]),
-  });
+/** A payment of 500 rupees for the pending order of `CHECKOUT_ID`. */
+export const coursePurchase = (session = {}) =>
+  checkoutCompleted({ type: 'course_purchase', checkoutId: CHECKOUT_ID }, session);
 
 export const instructorPayout = (amount: string) =>
   checkoutCompleted({ type: 'instructor_payout', email: 'tutor@example.test', amount });

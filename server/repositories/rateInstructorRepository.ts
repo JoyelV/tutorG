@@ -1,6 +1,6 @@
 import RateInstructor from '../models/RateInstructor';
 import Instructor from '../models/Instructor';
-import Orders from '../models/Orders';
+import Orders, { PAID } from '../models/Orders';
 
 export class RateInstructorRepository {
   async findInstructorById(instructorId: string) {
@@ -8,7 +8,7 @@ export class RateInstructorRepository {
   }
 
   async isStudentOf(userId: string, instructorId: string) {
-    return (await Orders.exists({ studentId: userId, tutorId: instructorId })) !== null;
+    return (await Orders.exists({ studentId: userId, tutorId: instructorId, ...PAID })) !== null;
   }
 
   async findExistingRating(userId: string, instructorId: string) {

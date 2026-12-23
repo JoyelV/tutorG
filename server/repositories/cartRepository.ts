@@ -1,9 +1,9 @@
 import CartModel from '../models/Cart';
-import orderModel from '../models/Orders';
+import orderModel, { PAID } from '../models/Orders';
 
 class CartRepository {
     async findEnrollment(userId: string, courseId: string) {
-        return await orderModel.findOne({ courseId, studentId: userId });
+        return await orderModel.findOne({ courseId, studentId: userId, ...PAID });
     }
 
     async findCartItem(userId: string, courseId: string) {

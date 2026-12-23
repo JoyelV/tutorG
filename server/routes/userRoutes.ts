@@ -12,6 +12,7 @@ import { addInstructorRating, getInstructorById, getInstructorFeedback, getMyTut
 import { QuizController } from '../controllers/quizController'
 import { getCategories } from '../controllers/categoryController';
 import { validate } from '../middlewares/validate';
+import { checkoutSchema } from '../validations/checkoutSchema';
 import { loginSchema, otpSchema, registerSchema, resetPasswordSchema } from '../validations/authSchema';
 import { updatePasswordSchema, updateProfileSchema } from '../validations/userSchema';
 import { authRateLimiter } from '../middlewares/rateLimiter';
@@ -262,7 +263,7 @@ router.post("/wishlist", student, addToWishlist);
 router.delete("/wishlist/:wishlistItemId", student, removeWishlistItem);
 
 //CHECKOUT
-router.post('/stripepayment', student, stripePayment);
+router.post('/stripepayment', student, validate(checkoutSchema), stripePayment);
 
 //ORDER MANAGEMENT
 router.get('/orders', student, orderController.getUserOrders.bind(orderController));
