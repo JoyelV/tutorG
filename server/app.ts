@@ -10,6 +10,7 @@ import instructorRoutes from './routes/instructorRoutes';
 import { handleStripeWebhook } from './controllers/paymentController';
 import { refreshAccessToken } from './utils/VerifyToken';
 import { generalRateLimiter } from './middlewares/rateLimiter';
+import { rejectMongoOperators } from './middlewares/rejectMongoOperators';
 import { errorHandler } from './middlewares/errorHandler';
 import { swaggerSpec } from './config/swagger';
 
@@ -35,6 +36,7 @@ app.use(cookieParser());
 app.use(generalRateLimiter);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use(rejectMongoOperators);
 app.use('/public', express.static(path.join(__dirname, 'public')));
 
 // API Documentation

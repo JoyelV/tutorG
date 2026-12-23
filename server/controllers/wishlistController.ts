@@ -5,12 +5,12 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { AppError } from '../utils/AppError';
 import { ApiResponse } from '../utils/ApiResponse';
 
-export const addToWishlist = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const { userId, courseId } = req.body;
-    if (!userId || !courseId) {
-        throw new AppError(400, 'User ID and Course ID are required');
+export const addToWishlist = asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const { courseId } = req.body;
+    if (!courseId) {
+        throw new AppError(400, 'Course ID is required');
     }
-    const response = await WishlistService.addToWishlist(userId, courseId);
+    const response = await WishlistService.addToWishlist(req.userId!, courseId);
     res.status(response.status).json(new ApiResponse(response.status, null, response.message));
 });
 
@@ -23,11 +23,11 @@ export const getWishlistItems = asyncHandler(async (req: AuthenticatedRequest, r
     res.status(200).json(new ApiResponse(200, wishlistItems));
 });
 
-export const removeWishlistItem = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+export const removeWishlistItem = asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const wishlistItemId = req.params.wishlistItemId;
     if (!wishlistItemId) {
         throw new AppError(400, 'Wishlist item ID is required');
     }
-    const response = await WishlistService.removeWishlistItem(wishlistItemId);
+    const response = await WishlistService.removeWishlistItem(req.userId!, wishlistItemId);
     res.status(response.status).json(new ApiResponse(response.status, null, response.message));
 });

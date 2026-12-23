@@ -14,8 +14,8 @@ class WishlistRepository {
         return await WishListModel.find({ user: userId }).populate("course");
     }
 
-    async removeItemById(wishlistItemId: string) {
-        return await WishListModel.findByIdAndDelete(wishlistItemId);
+    async removeItem(userId: string, wishlistItemId: string) {
+        return await WishListModel.findOneAndDelete({ _id: wishlistItemId, user: userId });
     }
 }
 

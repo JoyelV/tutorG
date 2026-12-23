@@ -1,5 +1,6 @@
 import { Schema, model } from 'mongoose';
 import { IUser } from '../entities/IUser';
+import { hidePassword } from '../utils/hidePassword';
 
 const UserSchema: Schema = new Schema({
   username: { type: String, required: true },
@@ -16,6 +17,6 @@ const UserSchema: Schema = new Schema({
   dob: { type: String },
   isBlocked: { type: Boolean, default: false },
   onlineStatus: { type: Boolean, default: false }, 
-});
+}, hidePassword);
 
 export default model<IUser>('User', UserSchema);

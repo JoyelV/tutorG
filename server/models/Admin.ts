@@ -1,5 +1,6 @@
 import { Schema, model } from 'mongoose';
 import { IAdmin } from '../entities/IAdmin';
+import { hidePassword } from '../utils/hidePassword';
 
 const adminSchema = new Schema<IAdmin>({
     username: { type: String, required: true },
@@ -14,6 +15,6 @@ const adminSchema = new Schema<IAdmin>({
     },
     gender: { type: String },
     dob: { type: Date },
-});
+}, hidePassword);
 
 export default model<IAdmin>('Admin', adminSchema);

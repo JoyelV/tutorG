@@ -5,6 +5,7 @@ import { verifyOTP, loginService, resetPasswordService, googleLoginService, logo
 import { otpService } from '../services/otpService';
 import { otpRepository } from '../repositories/otpRepository';
 import jwt from 'jsonwebtoken';
+import { isValidObjectId } from 'mongoose';
 import { AuthenticatedRequest } from '../utils/VerifyToken';
 import { updateUserProfile, updatePassword, uploadUserImage, getUserProfileService } from '../services/userService';
 import { userRepository } from '../repositories/userRepository';
@@ -13,6 +14,7 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { AppError } from '../utils/AppError';
 import { ApiResponse } from '../utils/ApiResponse';
 import { logger } from '../utils/logger';
+import { socketService } from '../utils/socketService';
 
 // Removed redundant dotenv.config() as it's handled in server.ts
 
@@ -262,6 +264,7 @@ export const toggleUserStatus = asyncHandler(async (req: Request, res: Response)
   }
 
   const updatedUser = await toggleUserStatusService(userId, isBlocked);
+  if (isBlocked) socketService.disconnectAccount(userId);
   res.status(200).json(new ApiResponse(200, updatedUser, 'User status updated successfully'));
 });
 
@@ -279,15 +282,18 @@ export const getStudentsChat = asyncHandler(async (req: AuthenticatedRequest, re
 });
 
 export const getMyMessages = asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const me = req.userId!;
   const { senderId, receiverId } = req.query;
-  const sender = typeof senderId === 'string' ? senderId : undefined;
-  const receiver = typeof receiverId === 'string' ? receiverId : undefined;
 
-  if (!sender || !receiver) {
+  if (!isValidObjectId(senderId) || !isValidObjectId(receiverId)) {
     throw new AppError(400, 'Invalid or missing senderId or receiverId');
   }
+  if (senderId !== me && receiverId !== me) {
+    throw new AppError(403, 'You are not part of this conversation');
+  }
 
-  const messages = await getMyMessagesService(sender, receiver);
+  const other = senderId === me ? receiverId : senderId;
+  const messages = await getMyMessagesService(me, other as string);
   res.status(200).json(new ApiResponse(200, messages));
 });
 

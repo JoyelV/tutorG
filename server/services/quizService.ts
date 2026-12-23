@@ -1,5 +1,7 @@
+import { isValidObjectId } from 'mongoose';
 import { QuizRepository } from '../repositories/quizRepository';
 import { UserQuizResponseRepository } from '../repositories/quizResponseRepository';
+import { AppError } from '../utils/AppError';
 
 export class QuizService {
   private quizRepository: QuizRepository;
@@ -32,6 +34,24 @@ export class QuizService {
 
   async getQuizzesByCourse(courseId: string): Promise<any> {
     return this.quizRepository.getQuizzesByCourse(courseId);
+  }
+
+  async getQuizzesForStudent(courseId: string): Promise<any> {
+    const { status, message } = await this.quizRepository.getQuizzesByCourse(courseId);
+    if (!Array.isArray(message)) return { status, message };
+    return {
+      status,
+      message: message.map((quiz) => {
+        const { questions, ...rest } = quiz.toObject();
+        return { ...rest, questions: questions.map(({ answer, ...question }: any) => question) };
+      }),
+    };
+  }
+
+  async getCourseIdOfQuiz(quizId: string): Promise<string> {
+    const courseId = isValidObjectId(quizId) ? await this.quizRepository.findCourseId(quizId) : null;
+    if (!courseId) throw new AppError(404, 'Quiz not found');
+    return courseId;
   }
 
   async getQuizById(courseId: string, quizId: string): Promise<any> {

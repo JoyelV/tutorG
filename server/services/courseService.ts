@@ -1,14 +1,58 @@
 import { CourseRepository } from '../repositories/courseRepository';
 import { ICourse, IPopulatedCourseFeedback } from '../entities/ICourse';
 import { IUser } from '../entities/IUser';
+import { Role } from './accountService';
 import mongoose, { Types } from 'mongoose';
 import { instructorRepository } from '../repositories/instructorRepository';
+import { AppError } from '../utils/AppError';
+
+interface Viewer {
+  userId?: string;
+  role?: Role;
+}
 
 export class CourseService {
   private courseRepository: CourseRepository;
 
   constructor() {
     this.courseRepository = new CourseRepository();
+  }
+
+  /** Answers 404 rather than 403, so that ids of other instructors' courses cannot be probed. */
+  async assertCourseOwner(courseId: string, instructorId: string): Promise<void> {
+    const course = mongoose.isValidObjectId(courseId) ? await this.courseRepository.findCourseById(courseId) : null;
+    if (!course || course.instructorId.toString() !== instructorId) {
+      throw new AppError(404, 'Course not found');
+    }
+  }
+
+  async assertLessonOwner(lessonId: string, instructorId: string): Promise<void> {
+    const lesson = mongoose.isValidObjectId(lessonId) ? await this.courseRepository.findLessonById(lessonId) : null;
+    if (!lesson) {
+      throw new AppError(404, 'Lesson not found');
+    }
+    await this.assertCourseOwner(lesson.courseId, instructorId);
+  }
+
+  async assertEnrolled(courseId: string, studentId: string): Promise<void> {
+    if (!mongoose.isValidObjectId(courseId) || !(await this.courseRepository.isEnrolled(courseId, studentId))) {
+      throw new AppError(404, 'You have not purchased this course');
+    }
+  }
+
+  /** Buyers, the course owner and admins see lesson content. Everyone else sees the outline. */
+  private async canViewContent(courseId: string, viewer: Viewer): Promise<boolean> {
+    if (!viewer.userId) return false;
+    if (viewer.role === 'admin') return true;
+    if (viewer.role === 'user') return this.courseRepository.isEnrolled(courseId, viewer.userId);
+    const course = await this.courseRepository.findCourseById(courseId);
+    return course?.instructorId.toString() === viewer.userId;
+  }
+
+  async getCurriculum(courseId: string, viewer: Viewer): Promise<any[]> {
+    const lessons = await this.getLessonsByCourseId(courseId);
+    if (await this.canViewContent(courseId, viewer)) return lessons;
+    return lessons.map(({ lessonVideo, lessonPdf, ...outline }) => outline);
   }
 
   async createCourse(courseData: Partial<ICourse>): Promise<ICourse> {
@@ -153,16 +197,19 @@ export class CourseService {
     return {
       courseId: course._id as Types.ObjectId,
       courseTitle: course.title,
-      feedbacks: course.ratingsAndFeedback.map((feedback: any) => ({
-        userId: feedback.userId as unknown as IUser,
-        username: (feedback.userId as unknown as IUser).username,
-        email: (feedback.userId as unknown as IUser).email,
-        image: (feedback.userId as unknown as IUser).image,
-        rating: feedback.rating,
-        feedback: feedback.feedback,
-        createdAt: feedback.createdAt,
-        updatedAt: feedback.updatedAt,
-      })),
+      feedbacks: course.ratingsAndFeedback.map((feedback: any) => {
+        // Built field by field: this is a public page, so a reviewer's email must not slip in.
+        const { _id, username, image } = feedback.userId as unknown as IUser;
+        return {
+          userId: { _id, username, image } as IUser,
+          username,
+          image,
+          rating: feedback.rating,
+          feedback: feedback.feedback,
+          createdAt: feedback.createdAt,
+          updatedAt: feedback.updatedAt,
+        };
+      }),
     };
   }
 
@@ -175,6 +222,12 @@ export class CourseService {
       throw new Error('User not found');
     }
     return user;
+  }
+
+  /** The fields the public course page shows. The full record holds balances and transactions. */
+  async getPublicInstructorData(instructorId: string) {
+    const { _id, username, email, role, image, averageRating, numberOfRatings } = await this.getInstructorData(instructorId);
+    return { _id, username, email, role, image, averageRating, numberOfRatings };
   }
 
   async getIndividualCourse(courseId: string): Promise<ICourse> {
@@ -536,7 +589,7 @@ export class CourseService {
     return history;
   }
 
-  async getNotifications(): Promise<any[]> {
-    return await this.courseRepository.findNotifications();
+  async getNotifications(tutorId: string): Promise<any[]> {
+    return await this.courseRepository.findNotifications(tutorId);
   }
 }

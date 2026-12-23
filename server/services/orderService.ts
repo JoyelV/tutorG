@@ -24,8 +24,8 @@ export class OrderService {
     return await this.orderRepository.findOrderById(orderId);
   }
 
-  async getOrdersBySessionId(sessionId: string) {
-    return await this.orderRepository.findOrdersBySessionId(sessionId);
+  async getOrdersBySessionId(sessionId: string, studentId: string) {
+    return await this.orderRepository.findOrdersBySessionId(sessionId, studentId);
   }
 
   async countUserOrders(userId: string) {

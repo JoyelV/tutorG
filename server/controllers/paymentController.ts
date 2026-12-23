@@ -9,6 +9,7 @@ import Instructor from "../models/Instructor";
 import { asyncHandler } from "../utils/asyncHandler";
 import { AppError } from "../utils/AppError";
 import { ApiResponse } from "../utils/ApiResponse";
+import { AuthenticatedRequest } from "../utils/VerifyToken";
 import { socketService } from "../utils/socketService";
 import { purchasedItemsSchema, stripeEventSchema } from "../validations/webhookSchema";
 
@@ -22,7 +23,7 @@ const stripe = new Stripe(stripeSecretKey, {
   apiVersion: "2024-11-20.acacia",
 });
 
-export const stripePayment = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+export const stripePayment = asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const { cartItems } = req.body;
 
   if (!Array.isArray(cartItems) || cartItems.length === 0) {
@@ -58,9 +59,9 @@ export const stripePayment = asyncHandler(async (req: Request, res: Response): P
     metadata: {
       type: 'course_purchase',
       cartItems: JSON.stringify(
-        cartItems.map(({ courseId, studentId }) => ({
+        cartItems.map(({ courseId }) => ({
           courseId,
-          studentId,
+          studentId: req.userId,
         })),
       )
     }

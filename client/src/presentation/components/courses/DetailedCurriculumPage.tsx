@@ -7,7 +7,8 @@ interface Lesson {
   _id: string;
   lessonTitle: string;
   lessonDescription: string;
-  lessonVideo: string;
+  /** Sent only to people who have bought the course. */
+  lessonVideo?: string;
   courseId: string;
   createdAt: string;
 }
@@ -94,7 +95,7 @@ const CurriculumDetailed: React.FC<CurriculumBoxProps> = ({ onLessonSelect }) =>
                   <span className="text-gray-800 font-semibold">{lesson.lessonTitle}</span>
                 </div>
                 <div className="text-sm text-gray-500">
-                  {videoDurations[lesson._id] || 'Loading...'}
+                  {lesson.lessonVideo ? videoDurations[lesson._id] || 'Loading...' : 'Locked'}
                 </div>
               </li>
             ))}

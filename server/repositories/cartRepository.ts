@@ -19,8 +19,8 @@ class CartRepository {
         return await CartModel.find({ user: userId }).populate('course').lean();
     }
 
-    async removeCartItem(cartItemId: string) {
-        return await CartModel.findByIdAndDelete({ _id: cartItemId });
+    async removeCartItem(userId: string, cartItemId: string) {
+        return await CartModel.findOneAndDelete({ _id: cartItemId, user: userId });
     }
 }
 

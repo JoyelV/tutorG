@@ -37,6 +37,10 @@ export class CourseRepository {
     return { courses: courses as unknown as Lean<ICourse>[], total };
   }
 
+  async isEnrolled(courseId: string, studentId: string): Promise<boolean> {
+    return (await Orders.exists({ courseId, studentId })) !== null;
+  }
+
   async findCourseById(courseId: string): Promise<Lean<ICourse> | null> {
     return (await Course.findById(courseId).lean().exec()) as unknown as Lean<ICourse> | null;
   }
@@ -136,7 +140,7 @@ export class CourseRepository {
     if (!course) return null;
 
     const feedbacks = await Feedback.find({ courseId: new Types.ObjectId(courseId) })
-      .populate('userId', 'username email image')
+      .populate('userId', 'username image')
       .sort({ createdAt: -1 })
       .lean()
       .exec();
@@ -415,7 +419,7 @@ export class CourseRepository {
   async findWithdrawalHistory(instructorId: string): Promise<any[]> {
     return [];
   }
-  async findNotifications(): Promise<Lean<INotification>[]> {
-    return (await Notifications.find().lean().exec()) as unknown as Lean<INotification>[];
+  async findNotifications(tutorId: string): Promise<Lean<INotification>[]> {
+    return (await Notifications.find({ tutorId }).lean().exec()) as unknown as Lean<INotification>[];
   }
 }

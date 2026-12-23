@@ -2,12 +2,12 @@ import { Router } from 'express';
 import { fetchUserProfile, editPassword, uploadImage, editUserProfile, login, register, resetPassword, sendOtp, verifyPasswordOtp, verifyRegisterOTP, resendOtp, googleSignIn, getMyMessages, getStatsCounts, fetchImage, logout } from '../controllers/userController';
 import { getZegoToken } from '../controllers/videoCallController';
 import upload from '../config/multerConfig';
-import { downloadCertificate, getCompletionCertificate, getCourses, getCourseWithFeedbacks, getIndividualCourseData, getIndividualCourses, getInstructorCourses, getInstructorData, getNotifications, getRecentlyAddedCourses, getRelatedCourses, getStudentCourseSummary, getViewChapters, updateCourseRating, updateProgress } from '../controllers/courseController';
+import { downloadCertificate, getCompletionCertificate, getCourses, getCurriculum, getCourseWithFeedbacks, getIndividualCourseData, getIndividualCourses, getInstructorCourses, getNotifications, getPublicInstructorData, getRecentlyAddedCourses, getRelatedCourses, getStudentCourseSummary, updateCourseRating, updateProgress } from '../controllers/courseController';
 import { addToCart, getCartItems, removeCartItem } from '../controllers/cartController';
 import { addToWishlist, getWishlistItems, removeWishlistItem } from '../controllers/wishlistController';
 import { stripePayment } from '../controllers/paymentController';
 import { OrderController } from "../controllers/orderController";
-import { verifyToken } from '../utils/VerifyToken';
+import { identifyCaller, requireRole, verifyToken } from '../utils/VerifyToken';
 import { addInstructorRating, getInstructorById, getInstructorFeedback, getMyTutors, getTopTutors } from '../controllers/instructorController';
 import { QuizController } from '../controllers/quizController'
 import { getCategories } from '../controllers/categoryController';
@@ -19,6 +19,7 @@ import { authRateLimiter } from '../middlewares/rateLimiter';
 const router = Router();
 const orderController = new OrderController();
 const quizController = new QuizController();
+const student = [verifyToken, requireRole('user')];
 
 /**
  * @swagger
@@ -137,11 +138,11 @@ router.post('/reset-password', authRateLimiter, validate(resetPasswordSchema), r
  *       200:
  *         description: Profile data
  */
-router.get('/profile', verifyToken, fetchUserProfile);
-router.put('/profile', verifyToken, validate(updateProfileSchema), editUserProfile);
-router.put('/profile/password', verifyToken, validate(updatePasswordSchema), editPassword);
-router.put('/profile/image', upload.single('image'), verifyToken, uploadImage);
-router.get('/my-tutors', verifyToken, getMyTutors);
+router.get('/profile', student, fetchUserProfile);
+router.put('/profile', student, validate(updateProfileSchema), editUserProfile);
+router.put('/profile/password', student, validate(updatePasswordSchema), editPassword);
+router.put('/profile/image', student, upload.single('image'), uploadImage);
+router.get('/my-tutors', student, getMyTutors);
 
 //Home page
 router.get('/top-tutors', getTopTutors);
@@ -153,7 +154,7 @@ router.get('/course-instructors/:instructorId', getInstructorCourses);
 router.get('/instructor-feedback/:instructorId', getInstructorFeedback);
 
 //CHAT MANAGEMENT
-router.get('/messages', verifyToken, getMyMessages);
+router.get('/messages', student, getMyMessages);
 
 /**
  * @swagger
@@ -177,10 +178,10 @@ router.get('/related/:courseId', getRelatedCourses);
 router.get('/courses/recent', getRecentlyAddedCourses);
 router.get('/categories', getCategories);
 router.get('/courses/:courseId', getIndividualCourses);
-router.get('/view-lessons/:courseId', getViewChapters);
-router.get('/dashboard/course-stats', verifyToken, getStudentCourseSummary);
-router.get('/courses-enrolled/:courseId', verifyToken, getIndividualCourseData);
-router.get('/courses-complete/:courseId', verifyToken, getCompletionCertificate);
+router.get('/view-lessons/:courseId', identifyCaller, getCurriculum);
+router.get('/dashboard/course-stats', student, getStudentCourseSummary);
+router.get('/courses-enrolled/:courseId', student, getIndividualCourseData);
+router.get('/courses-complete/:courseId', student, getCompletionCertificate);
 
 /**
  * @swagger
@@ -205,17 +206,17 @@ router.get('/courses-complete/:courseId', verifyToken, getCompletionCertificate)
  *               type: string
  *               format: binary
  */
-router.get('/courses/download-certificate/:courseId', verifyToken, downloadCertificate);
+router.get('/courses/download-certificate/:courseId', student, downloadCertificate);
 
-router.patch('/rating/:courseId', verifyToken, updateCourseRating);
+router.patch('/rating/:courseId', student, updateCourseRating);
 router.get('/feedbacks/:courseId', getCourseWithFeedbacks);
-router.get('/instructorData/:instructorId', getInstructorData);
-router.get('/quizzes/:courseId', quizController.getQuizzesByCourse);
-router.post('/quizzes/attempt', verifyToken, quizController.submitQuiz);
-router.put('/progress/:id', verifyToken, updateProgress);
-router.get('/notifications', getNotifications);
-router.put('/instructorRating/:instructorId', verifyToken, addInstructorRating);
-router.get('/video-call/token', verifyToken, getZegoToken);
+router.get('/instructorData/:instructorId', getPublicInstructorData);
+router.get('/quizzes/:courseId', student, quizController.getQuizzesForStudent);
+router.post('/quizzes/attempt', student, quizController.submitQuiz);
+router.put('/progress/:id', student, updateProgress);
+router.get('/notifications', verifyToken, getNotifications);
+router.put('/instructorRating/:instructorId', student, addInstructorRating);
+router.get('/video-call/token', verifyToken, requireRole('user', 'instructor'), getZegoToken);
 
 /**
  * @swagger
@@ -251,21 +252,21 @@ router.get('/video-call/token', verifyToken, getZegoToken);
  *       201:
  *         description: Course added to cart
  */
-router.get('/cart', verifyToken, getCartItems);
-router.post('/cart', verifyToken, addToCart);
-router.delete("/cart/:cartItemId", verifyToken, removeCartItem);
+router.get('/cart', student, getCartItems);
+router.post('/cart', student, addToCart);
+router.delete("/cart/:cartItemId", student, removeCartItem);
 
 //WISHLIST MANAGEMENT
-router.get("/wishlist", verifyToken, getWishlistItems);
-router.post("/wishlist", verifyToken, addToWishlist);
-router.delete("/wishlist/:wishlistItemId", verifyToken, removeWishlistItem);
+router.get("/wishlist", student, getWishlistItems);
+router.post("/wishlist", student, addToWishlist);
+router.delete("/wishlist/:wishlistItemId", student, removeWishlistItem);
 
 //CHECKOUT
-router.post('/stripepayment', verifyToken, stripePayment);
+router.post('/stripepayment', student, stripePayment);
 
 //ORDER MANAGEMENT
-router.get('/orders', verifyToken, orderController.getUserOrders.bind(orderController));
-router.get('/purchase-history', verifyToken, orderController.getEnrolledOrders.bind(orderController));
-router.get("/getorders", orderController.getOrdersBySessionId.bind(orderController));
+router.get('/orders', student, orderController.getUserOrders.bind(orderController));
+router.get('/purchase-history', student, orderController.getEnrolledOrders.bind(orderController));
+router.get("/getorders", student, orderController.getOrdersBySessionId.bind(orderController));
 
 export default router;

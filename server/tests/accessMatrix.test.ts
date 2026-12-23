@@ -1,0 +1,135 @@
+import { Router } from 'express';
+import { v2 as cloudinary } from 'cloudinary';
+import { PassThrough } from 'stream';
+import request from 'supertest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import app from '../app';
+import adminRoutes from '../routes/adminRoutes';
+import instructorRoutes from '../routes/instructorRoutes';
+import userRoutes from '../routes/userRoutes';
+import { as, bearer, ids, mockAccounts } from './helpers/accounts';
+
+// Hundreds of requests from one address would otherwise be answered with 429.
+vi.mock('../middlewares/rateLimiter', () => {
+  const pass = (_req: any, _res: any, next: any) => next();
+  return { generalRateLimiter: pass, authRateLimiter: pass };
+});
+
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
+interface Endpoint { method: Method; path: string }
+
+/** Every route the router really has, so a route added later is covered without editing this file. */
+const endpoints = (router: Router, prefix: string): Endpoint[] =>
+  (router as any).stack
+    .filter((layer: any) => layer.route)
+    .flatMap((layer: any) =>
+      Object.keys(layer.route.methods).map((method) => ({ method: method as Method, path: prefix + layer.route.path })));
+
+const key = ({ method, path }: Endpoint) => `${method.toUpperCase()} ${path}`;
+const call = ({ method, path }: Endpoint, headers: Record<string, string> = {}) =>
+  request(app)[method](path.replace(/:\w+/g, 'f'.repeat(24))).set(headers).send(method === 'get' ? undefined : {});
+
+const admin = endpoints(adminRoutes, '/api/admin');
+const instructor = endpoints(instructorRoutes, '/api/instructor');
+const user = endpoints(userRoutes, '/api/user');
+
+/** Anything not listed here must refuse anonymous callers. Adding to this list is a security decision. */
+const PUBLIC = new Set([
+  'POST /api/admin/login', 'POST /api/admin/send-otp', 'POST /api/admin/verify-otp', 'POST /api/admin/reset-password',
+  'POST /api/instructor/login', 'POST /api/instructor/send-otp', 'POST /api/instructor/resend-otp',
+  'POST /api/instructor/verify-otp', 'POST /api/instructor/reset-password', 'GET /api/instructor/categories',
+  'POST /api/user/register', 'POST /api/user/verify-registerotp', 'POST /api/user/login', 'POST /api/user/google-login',
+  'POST /api/user/send-otp', 'POST /api/user/resend-otp', 'POST /api/user/verify-otp', 'POST /api/user/reset-password',
+  'GET /api/user/top-tutors', 'GET /api/user/stats', 'GET /api/user/instructors/:instructorId',
+  'GET /api/user/course-instructors/:instructorId', 'GET /api/user/instructor-feedback/:instructorId',
+  'GET /api/user/courses', 'GET /api/user/related/:courseId', 'GET /api/user/courses/recent', 'GET /api/user/categories',
+  'GET /api/user/courses/:courseId', 'GET /api/user/view-lessons/:courseId', 'GET /api/user/feedbacks/:courseId',
+  'GET /api/user/instructorData/:instructorId',
+]);
+const isProtected = (endpoint: Endpoint) => !PUBLIC.has(key(endpoint));
+
+/** Protected routes that more than one role may call. */
+const SHARED = new Set([
+  'POST /api/user/logout', 'POST /api/instructor/logout', 'GET /api/user/notifications', 'GET /api/user/video-call/token',
+]);
+const isSingleRole = (endpoint: Endpoint) => isProtected(endpoint) && !SHARED.has(key(endpoint));
+
+const named = (list: Endpoint[]) => list.map((endpoint) => [key(endpoint), endpoint] as const);
+
+beforeEach(() => { mockAccounts(); });
+
+describe('anonymous callers', () => {
+  it('finds the routes it is meant to check', () => {
+    const known = new Set([...admin, ...instructor, ...user].map(key));
+    expect([...PUBLIC, ...SHARED].filter((entry) => !known.has(entry))).toEqual([]);
+    expect(known.size).toBeGreaterThan(90);
+  });
+
+  it.each(named([...admin, ...instructor, ...user].filter(isProtected)))('%s needs a login', async (_name, endpoint) => {
+    expect((await call(endpoint)).status).toBe(401);
+  });
+});
+
+describe('role checks', () => {
+  it.each(named(admin.filter(isProtected)))('%s refuses students and instructors', async (_name, endpoint) => {
+    expect((await call(endpoint, as.student())).status).toBe(403);
+    expect((await call(endpoint, as.tutor())).status).toBe(403);
+  });
+
+  it.each(named(instructor.filter(isSingleRole)))('%s refuses students and admins', async (_name, endpoint) => {
+    expect((await call(endpoint, as.student())).status).toBe(403);
+    expect((await call(endpoint, as.admin())).status).toBe(403);
+  });
+
+  it.each(named(user.filter(isSingleRole)))('%s refuses instructors and admins', async (_name, endpoint) => {
+    expect((await call(endpoint, as.tutor())).status).toBe(403);
+    expect((await call(endpoint, as.admin())).status).toBe(403);
+  });
+
+  it('lets each role read its own profile', async () => {
+    expect((await request(app).get('/api/admin/profile').set(as.admin())).status).toBe(200);
+    expect((await request(app).get('/api/instructor/profile').set(as.tutor())).status).toBe(200);
+    expect((await request(app).get('/api/user/profile').set(as.student())).status).toBe(200);
+  });
+});
+
+describe('the token role is checked against the database', () => {
+  it('refuses a student whose token claims to be an admin', async () => {
+    const res = await request(app).get('/api/admin/profile').set(bearer(ids.student, 'admin'));
+    expect(res.status).toBe(401);
+  });
+
+  it.each([undefined, 'superuser', 'constructor'])('refuses a token with role %s', async (role) => {
+    expect((await request(app).get('/api/user/profile').set(bearer(ids.student, role))).status).toBe(401);
+  });
+
+  it('refuses a deleted account whose token is still valid', async () => {
+    expect((await request(app).get('/api/user/profile').set(bearer('9'.repeat(24), 'user'))).status).toBe(401);
+  });
+
+  it('refuses a blocked account whose token is still valid', async () => {
+    const { users, instructors } = mockAccounts();
+    users.get(ids.student).isBlocked = true;
+    instructors.get(ids.tutor).isBlocked = true;
+    expect((await request(app).get('/api/user/profile').set(as.student())).status).toBe(403);
+    expect((await request(app).get('/api/instructor/profile').set(as.tutor())).status).toBe(403);
+  });
+});
+
+describe('uploads', () => {
+  it.each([
+    ['put', '/api/user/profile/image'], ['put', '/api/instructor/profile/image'],
+    ['put', '/api/admin/profile/image'], ['post', '/api/admin/add-tutor'],
+  ] as const)('%s %s stores nothing for an anonymous caller', async (method, path) => {
+    const upload = vi.spyOn(cloudinary.uploader, 'upload_stream').mockImplementation(((_options: any, done: any) => {
+      const sink = new PassThrough();
+      sink.resume().on('end', () => done(new Error('no network in tests')));
+      return sink;
+    }) as any);
+
+    const res = await request(app)[method](path).attach('image', Buffer.from('fake'), 'a.png');
+
+    expect(upload).not.toHaveBeenCalled();
+    expect(res.status).toBe(401);
+  });
+});

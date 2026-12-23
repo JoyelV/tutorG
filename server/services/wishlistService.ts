@@ -15,8 +15,8 @@ class WishlistService {
         return await WishlistRepository.getItemsByUser(userId);
     }
 
-    async removeWishlistItem(wishlistItemId: string) {
-        const removedItem = await WishlistRepository.removeItemById(wishlistItemId);
+    async removeWishlistItem(userId: string, wishlistItemId: string) {
+        const removedItem = await WishlistRepository.removeItem(userId, wishlistItemId);
         if (!removedItem) {
             return { status: 404, message: "Wishlist item not found" };
         }

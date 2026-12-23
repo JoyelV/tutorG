@@ -20,8 +20,8 @@ class CartService {
         return await CartRepository.getCartItems(userId);
     }
 
-    async removeCartItem(cartItemId: string) {
-        const removedItem = await CartRepository.removeCartItem(cartItemId);
+    async removeCartItem(userId: string, cartItemId: string) {
+        const removedItem = await CartRepository.removeCartItem(userId, cartItemId);
         if (!removedItem) {
             return { status: 404, message: "Cart item not found" };
         }

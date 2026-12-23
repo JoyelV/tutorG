@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+// `validate` keeps only the fields listed here. The owner, approval, status, students and rating of
+// a course are never taken from a request.
 export const createCourseSchema = z.object({
     body: z.object({
         title: z.string().min(5, 'Title must be at least 5 characters long').max(100),
@@ -9,6 +11,12 @@ export const createCourseSchema = z.object({
         level: z.enum(['Beginner', 'Intermediate', 'Advanced']),
         courseFee: z.number().min(0, 'Course fee cannot be negative'),
         language: z.string().min(1, 'Language is required'),
+        duration: z.coerce.number().positive('Duration is required'),
+        requirements: z.string().min(1, 'Requirements are required'),
+        learningPoints: z.string().min(1, 'Learning points are required'),
+        targetAudience: z.string().min(1, 'Target audience is required'),
+        thumbnail: z.string().optional(),
+        trailer: z.string().optional(),
     }),
 });
 
@@ -24,14 +32,21 @@ export const updateCourseSchema = z.object({
         level: z.enum(['Beginner', 'Intermediate', 'Advanced']).optional(),
         courseFee: z.number().min(0).optional(),
         language: z.string().optional(),
+        duration: z.coerce.number().positive().optional(),
+        requirements: z.string().optional(),
+        learningPoints: z.string().optional(),
+        targetAudience: z.string().optional(),
+        thumbnail: z.string().optional(),
+        trailer: z.string().optional(),
     }),
 });
 
 export const addLessonSchema = z.object({
     body: z.object({
         courseId: z.string().min(1, 'Course ID is required'),
-        title: z.string().min(3, 'Lesson title must be at least 3 characters long'),
-        description: z.string().min(10, 'Lesson description must be at least 10 characters long'),
-        videoUrl: z.string().url('Invalid video URL').optional(),
+        lessonTitle: z.string().min(3, 'Lesson title must be at least 3 characters long'),
+        lessonDescription: z.string().min(10, 'Lesson description must be at least 10 characters long'),
+        lessonVideo: z.string().optional(),
+        lessonPdf: z.string().optional(),
     }),
 });

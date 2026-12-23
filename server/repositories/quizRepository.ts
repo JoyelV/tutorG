@@ -15,6 +15,11 @@ export class QuizRepository {
     return { status: 200, message: quizzes };
   }
 
+  async findCourseId(quizId: string): Promise<string | null> {
+    const quiz = await Quiz.findById(quizId);
+    return quiz ? String(quiz.courseId) : null;
+  }
+
   async getQuizById(courseId: string, quizId: string): Promise<any> {
     const quiz = await Quiz.findOne({ _id: quizId, courseId });
     if (!quiz) {

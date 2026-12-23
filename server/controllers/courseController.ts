@@ -11,12 +11,11 @@ import { socketService } from '../utils/socketService';
 const courseService = new CourseService();
 
 export const createCourse = asyncHandler(async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
-  const courseData = req.body;
-  const course = await courseService.createCourse(courseData);
+  const course = await courseService.createCourse({ ...req.body, instructorId: req.userId });
 
   res.status(201).json(
     new ApiResponse(201, { courseId: course._id, course }, 'Course created successfully')
@@ -91,6 +90,7 @@ export const updateCourseRating = asyncHandler(async (
   const { rating, feedback } = req.body;
   const userId = req.userId!;
 
+  await courseService.assertEnrolled(courseId, userId);
   const course = await courseService.updateCourseRating(
     courseId,
     userId,
@@ -118,6 +118,15 @@ export const getInstructorData = asyncHandler(async (
   res.status(200).json(new ApiResponse(200, user));
 });
 
+export const getPublicInstructorData = asyncHandler(async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const { instructorId } = req.params;
+  const instructor = await courseService.getPublicInstructorData(instructorId);
+  res.status(200).json(new ApiResponse(200, instructor));
+});
+
 export const getIndividualCourses = asyncHandler(async (
   req: Request,
   res: Response
@@ -133,6 +142,7 @@ export const getCompletionCertificate = asyncHandler(async (
 ): Promise<void> => {
   const { courseId } = req.params;
   const studentId = req.userId!;
+  await courseService.assertEnrolled(courseId, studentId);
   const certificate = await courseService.getCompletionCertificate(
     courseId,
     studentId
@@ -156,6 +166,7 @@ export const downloadCertificate = asyncHandler(async (
   const { courseId } = req.params;
   const studentId = req.userId!;
 
+  await courseService.assertEnrolled(courseId, studentId);
   const certificateData = await courseService.getCompletionCertificate(
     courseId,
     studentId
@@ -239,7 +250,7 @@ export const deleteLesson = asyncHandler(async (
   req: Request,
   res: Response
 ): Promise<void> => {
-  const { lessonId } = req.body;
+  const { lessonId } = req.params;
   await courseService.deleteLesson(lessonId);
   res.status(200).json(new ApiResponse(200, null, 'Lesson deleted successfully.'));
 });
@@ -250,6 +261,14 @@ export const getViewChapters = asyncHandler(async (
 ): Promise<void> => {
   const { courseId } = req.params;
   const lessons = await courseService.getLessonsByCourseId(courseId);
+  res.status(200).json(new ApiResponse(200, lessons));
+});
+
+export const getCurriculum = asyncHandler(async (
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> => {
+  const lessons = await courseService.getCurriculum(req.params.courseId, req);
   res.status(200).json(new ApiResponse(200, lessons));
 });
 
@@ -339,6 +358,7 @@ export const updateProgress = asyncHandler(async (
   const { id: courseId } = req.params;
   const studentId = req.userId!;
 
+  await courseService.assertEnrolled(courseId, studentId);
   const result = await courseService.updateProgress(
     courseId,
     studentId,
@@ -403,10 +423,10 @@ export const getWithdrawalHistory = asyncHandler(async (
 });
 
 export const getNotifications = asyncHandler(async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
-  const notifications = await courseService.getNotifications();
+  const notifications = await courseService.getNotifications(req.userId!);
   res.status(200).json(new ApiResponse(200, notifications, 'Notifications retrieved successfully'));
 });
 

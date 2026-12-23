@@ -13,6 +13,7 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { AppError } from '../utils/AppError';
 import { ApiResponse } from '../utils/ApiResponse';
 import { logger } from '../utils/logger';
+import { socketService } from '../utils/socketService';
 
 /**
  * Resend OTP to the student email for registration.
@@ -164,6 +165,7 @@ export const toggleTutorStatus = asyncHandler(async (req: Request, res: Response
   }
 
   const updatedUser = await toggleTutorStatusService(tutorId, isBlocked);
+  if (isBlocked) socketService.disconnectAccount(tutorId);
   res.status(200).json(new ApiResponse(200, updatedUser, 'Tutor status updated successfully'));
 });
 

@@ -5,12 +5,12 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { AppError } from '../utils/AppError';
 import { ApiResponse } from '../utils/ApiResponse';
 
-export const addToCart = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const { userId, courseId } = req.body;
-    if (!userId || !courseId) {
-        throw new AppError(400, 'User ID and Course ID are required');
+export const addToCart = asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const { courseId } = req.body;
+    if (!courseId) {
+        throw new AppError(400, 'Course ID is required');
     }
-    const response = await CartService.addToCart(userId, courseId);
+    const response = await CartService.addToCart(req.userId!, courseId);
     res.status(response.status).json(new ApiResponse(response.status, null, response.message));
 });
 
@@ -23,11 +23,11 @@ export const getCartItems = asyncHandler(async (req: AuthenticatedRequest, res: 
     res.status(200).json(new ApiResponse(200, cartItems));
 });
 
-export const removeCartItem = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+export const removeCartItem = asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const cartItemId = req.params.cartItemId;
     if (!cartItemId) {
         throw new AppError(400, 'Cart item ID is required');
     }
-    const response = await CartService.removeCartItem(cartItemId);
+    const response = await CartService.removeCartItem(req.userId!, cartItemId);
     res.status(response.status).json(new ApiResponse(response.status, null, response.message));
 });

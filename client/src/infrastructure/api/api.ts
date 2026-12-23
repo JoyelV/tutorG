@@ -33,7 +33,9 @@ api.interceptors.response.use(
             alert(message);
             window.location.href = '/login';
         }
-        if (error.response?.status === 401 && !originalRequest._retry) {
+        // Refreshing must not trigger another refresh, or a visitor without a session loops forever.
+        const isRefresh = originalRequest.url === '/refresh-token';
+        if (error.response?.status === 401 && !originalRequest._retry && !isRefresh) {
             originalRequest._retry = true;
             try {
                 const newToken = await refreshAccessToken();

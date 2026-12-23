@@ -1,5 +1,6 @@
 import { Schema, model } from 'mongoose';
 import { IInstructor } from '../entities/IInstructor';
+import { hidePassword } from '../utils/hidePassword';
 
 const instructorSchema = new Schema<IInstructor>({
     username: { type: String, required: true },
@@ -40,6 +41,6 @@ const instructorSchema = new Schema<IInstructor>({
     linkedin: { type: String, required: true },  
     instagram: { type: String, required: true },  
     github:{type:String,required:true},
-});
+}, hidePassword);
 
 export default model<IInstructor>('Instructor', instructorSchema);

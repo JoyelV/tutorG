@@ -75,13 +75,13 @@ export const loginService = async (
   }
 
   const token = jwt.sign(
-    { id: user._id.toString(), role: user.role },
+    { id: user._id.toString(), role: "admin" },
     process.env.JWT_SECRET,
     { expiresIn: "15m" }
   );
 
   const refreshToken = jwt.sign(
-    { id: user._id.toString(), role: user.role },
+    { id: user._id.toString(), role: "admin" },
     process.env.JWT_REFRESH_SECRET,
     { expiresIn: "7d" }
   );

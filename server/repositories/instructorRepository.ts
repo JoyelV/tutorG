@@ -41,7 +41,7 @@ export const instructorRepository = {
   },
 
   async getAllInstructors() {
-    return User.find({});
+    return User.find().select('username email phone image gender role isBlocked averageRating numberOfRatings');
   },
 
   async changeTutorStatus(id: string) {

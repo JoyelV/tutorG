@@ -77,13 +77,14 @@ export class OrderController {
     res.status(200).json(new ApiResponse(200, { order }));
   });
 
-  getOrdersBySessionId = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  getOrdersBySessionId = asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const { session_id } = req.query;
-    if (!session_id) {
+    // Express parses `?session_id[$ne]=x` into an object, which MongoDB would run as a query.
+    if (typeof session_id !== 'string' || !session_id) {
       throw new AppError(400, "Session ID is required");
     }
 
-    const orders = await this.orderService.getOrdersBySessionId(session_id as string);
+    const orders = await this.orderService.getOrdersBySessionId(session_id, req.userId!);
     if (!orders || orders.length === 0) {
       throw new AppError(404, "No orders found for the given session ID");
     }

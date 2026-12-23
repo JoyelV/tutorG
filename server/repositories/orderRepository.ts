@@ -49,9 +49,9 @@ export class OrderRepository {
       .populate("tutorId", "username email image");
   }
 
-  async findOrdersBySessionId(sessionId: string) {
+  async findOrdersBySessionId(sessionId: string, studentId: string) {
     return await orderModel
-      .find({ sessionId })
+      .find({ sessionId, studentId })
       .populate("studentId", "username email image")
       .populate("courseId", "title subtitle subCategory language thumbnail description")
       .populate("tutorId", "username email image");

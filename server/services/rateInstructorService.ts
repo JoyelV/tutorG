@@ -1,4 +1,5 @@
 import { RateInstructorRepository } from '../repositories/rateInstructorRepository';
+import { AppError } from '../utils/AppError';
 
 export class RateInstructorService {
   private rateInstructorRepository: RateInstructorRepository;
@@ -15,6 +16,10 @@ export class RateInstructorService {
     const instructor = await this.rateInstructorRepository.findInstructorById(instructorId);
     if (!instructor) {
       return { message: 'Instructor not found'};
+    }
+
+    if (!(await this.rateInstructorRepository.isStudentOf(userId, instructorId))) {
+      throw new AppError(404, 'You have not purchased a course from this instructor');
     }
 
     const existingRating = await this.rateInstructorRepository.findExistingRating(userId, instructorId);

@@ -58,13 +58,13 @@ export const loginService = async (
   await userRepository.updateUser(user._id.toString(), { onlineStatus: true });
 
   const token = jwt.sign(
-      { id: user._id, role: user.role },
+      { id: user._id, role: 'user' },
       process.env.JWT_SECRET,
       { expiresIn: '15m' } 
   );
 
   const refreshToken = jwt.sign(
-      { id: user._id, role: user.role },
+      { id: user._id, role: 'user' },
       process.env.JWT_REFRESH_SECRET,
       { expiresIn: '7d' } 
   );
@@ -122,13 +122,13 @@ export const googleLoginService = async (googleToken: string) => {
   await userRepository.updateUser(user._id.toString(), { onlineStatus: true });
 
   const token = jwt.sign(
-    { id: user._id, role: user.role },
+    { id: user._id, role: 'user' },
     process.env.JWT_SECRET,
     { expiresIn: '15m' }
   );
 
   const refreshToken = jwt.sign(
-    { id: user._id },
+    { id: user._id, role: 'user' },
     process.env.JWT_REFRESH_SECRET,
     { expiresIn: '7d' }
   );
