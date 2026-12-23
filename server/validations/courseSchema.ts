@@ -1,4 +1,21 @@
 import { z } from 'zod';
+import { STRIPE_LIMITS } from '../config/stripe';
+import { toPaise, toRupees } from '../utils/money';
+
+/** The form sends the fee as text. It is stored in rupees, with at most two decimals. */
+const courseFee = z.union([z.number(), z.string()]).transform((fee, ctx) => {
+    try {
+        const paise = toPaise(typeof fee === 'string' ? fee.trim() : fee);
+        if (paise === 0 || (paise >= STRIPE_LIMITS.minPaise && paise <= STRIPE_LIMITS.maxPaise)) return toRupees(paise);
+    } catch {
+        // Reported below.
+    }
+    ctx.addIssue({
+        code: 'custom',
+        message: `Course fee must be 0, or between ₹${toRupees(STRIPE_LIMITS.minPaise)} and ₹${toRupees(STRIPE_LIMITS.maxPaise)} with at most two decimals`,
+    });
+    return z.NEVER;
+});
 
 // `validate` keeps only the fields listed here. The owner, approval, status, students and rating of
 // a course are never taken from a request.
@@ -9,7 +26,7 @@ export const createCourseSchema = z.object({
         description: z.string().min(20, 'Description must be at least 20 characters long'),
         category: z.string().min(1, 'Category is required'),
         level: z.enum(['Beginner', 'Intermediate', 'Advanced']),
-        courseFee: z.number().min(0, 'Course fee cannot be negative'),
+        courseFee,
         language: z.string().min(1, 'Language is required'),
         duration: z.coerce.number().positive('Duration is required'),
         requirements: z.string().min(1, 'Requirements are required'),
@@ -30,7 +47,7 @@ export const updateCourseSchema = z.object({
         description: z.string().min(20).optional(),
         category: z.string().optional(),
         level: z.enum(['Beginner', 'Intermediate', 'Advanced']).optional(),
-        courseFee: z.number().min(0).optional(),
+        courseFee: courseFee.optional(),
         language: z.string().optional(),
         duration: z.coerce.number().positive().optional(),
         requirements: z.string().optional(),

@@ -306,6 +306,8 @@ function EditCourse() {
           />
           <input
             type="number"
+            min="0"
+            step="0.01"
             value={courseFee}
             onChange={(e) => setCourseFee(e.target.value)}
             placeholder="Course Fee"
