@@ -13,7 +13,6 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { AppError } from '../utils/AppError';
 import { ApiResponse } from '../utils/ApiResponse';
 import { logger } from '../utils/logger';
-import Stripe from 'stripe';
 
 /**
  * Resend OTP to the student email for registration.
@@ -189,57 +188,12 @@ export const getTopTutors = asyncHandler(async (req: Request, res: Response): Pr
   res.status(200).json(new ApiResponse(200, instructors, 'Top tutors fetched successfully'));
 });
 
-const stripeSecretKey = process.env.STRIPE_SECRET_KEY as string;
-const stripe = new Stripe(stripeSecretKey, {
-  apiVersion: '2024-11-20.acacia',
-});
-
-export const getStripePayment = asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const { amount } = req.body;
-  const userId = req.userId;
-
-  if (!userId) {
-    throw new AppError(400, 'User ID is missing');
-  }
-  if (!amount) {
-    throw new AppError(400, 'Amount is required');
-  }
-
-  const instructor = await getUserProfileService(userId);
-
-  if (!instructor) {
-    throw new AppError(404, 'Instructor not found');
-  }
-
-  const { username, email, image } = instructor;
-
-  const session = await stripe.checkout.sessions.create({
-    payment_method_types: ['card'],
-    line_items: [
-      {
-        price_data: {
-          currency: 'usd',
-          product_data: {
-            name: 'Withdrawal',
-          },
-          unit_amount: amount * 100,
-        },
-        quantity: 1,
-      },
-    ],
-    mode: 'payment',
-    success_url: `${process.env.CLIENT_URL}/instructor/my-earnings?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${process.env.CLIENT_URL}/instructor/my-earnings`,
-    metadata: {
-      type: 'instructor_payout',
-      username: username || '',
-      email: email || '',
-      image: image || '',
-      amount: amount.toString()
-    },
-  });
-
-  res.json(new ApiResponse(200, { sessionId: session.id, instructorDetails: { username, email, image } }, 'Stripe session created successfully'));
+/**
+ * Withdrawals are disabled. The previous version opened a Stripe Checkout session, which
+ * charged the instructor's card instead of paying them.
+ */
+export const getStripePayment = asyncHandler(async (_req: AuthenticatedRequest, _res: Response): Promise<void> => {
+  throw new AppError(503, 'Withdrawals are temporarily unavailable');
 });
 
 const rateInstructorService = new RateInstructorService();

@@ -15,7 +15,7 @@ const envSchema = z.object({
     CLOUDINARY_API_KEY: z.string().min(1),
     CLOUDINARY_API_SECRET: z.string().min(1),
     STRIPE_SECRET_KEY: z.string().min(1),
-    STRIPE_WEBHOOK_SECRET: z.string().optional(),
+    STRIPE_WEBHOOK_SECRET: z.string().regex(/^whsec_.+/),
     EMAIL_USER: z.string().email(),
     EMAIL_PASS: z.string().min(1),
 });

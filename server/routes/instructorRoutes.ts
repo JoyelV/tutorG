@@ -113,7 +113,7 @@ router.get('/withdrawals', verifyToken, getWithdrawalHistory);
  * @swagger
  * /api/instructor/create-checkout-session:
  *   post:
- *     summary: Create a Stripe session for withdrawal/payout
+ *     summary: Withdraw earnings (temporarily disabled)
  *     tags: [Instructor]
  *     security:
  *       - bearerAuth: []
@@ -125,8 +125,8 @@ router.get('/withdrawals', verifyToken, getWithdrawalHistory);
  *             type: object
  *             properties: { amount: { type: number } }
  *     responses:
- *       200:
- *         description: Stripe session ID
+ *       503:
+ *         description: Withdrawals are temporarily unavailable
  */
 router.post('/create-checkout-session', verifyToken, getStripePayment);
 

@@ -10,6 +10,7 @@ import { asyncHandler } from "../utils/asyncHandler";
 import { AppError } from "../utils/AppError";
 import { ApiResponse } from "../utils/ApiResponse";
 import { socketService } from "../utils/socketService";
+import { purchasedItemsSchema, stripeEventSchema } from "../validations/webhookSchema";
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY as string;
 
@@ -68,47 +69,67 @@ export const stripePayment = asyncHandler(async (req: Request, res: Response): P
   res.status(200).json(new ApiResponse(200, { url: session.url }, "Stripe session created successfully"));
 });
 
-let endpointSecret: any;
-
-export const handleStripeWebhook = asyncHandler(async (req: Request, res: Response) => {
-  const sig = req.headers["stripe-signature"];
-  let eventType;
-  let data;
-
-  if (endpointSecret) {
-    let event;
-    try {
-      event = stripe.webhooks.constructEvent(
-        req.body,
-        sig as string,
-        endpointSecret
-      );
-
-    } catch (err: any) {
-      throw new AppError(400, `Webhook Error: ${err.message}`);
-    }
-    data = event.data.object;
-    eventType = event.type;
-  } else {
-    data = req.body.data.object;
-    eventType = req.body.type;
+/**
+ * Verifies that a webhook request really came from Stripe and returns its event.
+ *
+ * `req.body` must still be the raw bytes Stripe sent, because the signature covers
+ * those exact bytes. There is no unverified fallback: without a secret, every
+ * request is refused. The caller is told nothing about why; the reason is logged.
+ */
+const verifyStripeEvent = (req: Request): Stripe.Event => {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!secret) {
+    logger.error("Stripe webhook refused: STRIPE_WEBHOOK_SECRET is not set");
+    throw new AppError(500, "Webhook processing is unavailable");
   }
 
-  if (eventType === "checkout.session.completed") {
-    const flowType = data.metadata?.type;
+  const signature = req.headers["stripe-signature"];
+  if (typeof signature !== "string" || !Buffer.isBuffer(req.body)) {
+    logger.warn("Stripe webhook rejected: missing signature or non-JSON content type");
+    throw new AppError(400, "Invalid webhook request");
+  }
+
+  let event: Stripe.Event;
+  try {
+    event = stripe.webhooks.constructEvent(req.body, signature, secret);
+  } catch (err) {
+    logger.warn(`Stripe webhook rejected: ${err instanceof Error ? err.constructor.name : "unknown error"}`);
+    throw new AppError(400, "Invalid webhook request");
+  }
+
+  if (!stripeEventSchema.safeParse(event).success) {
+    logger.warn("Stripe webhook rejected: signed payload is not a Stripe event");
+    throw new AppError(400, "Invalid webhook request");
+  }
+  return event;
+};
+
+/** Checks every item before anything is written, so a bad one cannot cause a partial order. */
+const parsePurchasedItems = (session: Stripe.Checkout.Session) => {
+  try {
+    return purchasedItemsSchema.parse(JSON.parse(session.metadata?.cartItems ?? ""));
+  } catch {
+    logger.error(`Stripe webhook rejected: invalid cartItems metadata on session ${session.id}`);
+    throw new AppError(400, "Invalid webhook request");
+  }
+};
+
+export const handleStripeWebhook = asyncHandler(async (req: Request, res: Response) => {
+  const event = verifyStripeEvent(req);
+
+  if (event.type === "checkout.session.completed") {
+    const session = event.data.object;
+    const flowType = session.metadata?.type;
 
     if (flowType === 'instructor_payout') {
-      const result = await handleInstructorPayout(data);
-      if (result) {
-        res.status(200).json({ status: 'success' });
-        return;
-      }
+      // Payouts are disabled. A session opened before that could still complete, so it is
+      // acknowledged (a retry would not help) and logged for a manual refund.
+      logger.error(`Payouts are disabled: ignored completed payout session ${session.id}`);
     } else if (flowType === 'course_purchase') {
-      const session = data as Stripe.Checkout.Session;
-      const cartItems = session.metadata?.cartItems ? JSON.parse(session.metadata.cartItems) : [];
+      const cartItems = parsePurchasedItems(session);
       const sessionId = session.id;
 
-      const orderPromises = cartItems.map(async (item: any) => {
+      const orderPromises = cartItems.map(async (item) => {
         const { courseId, studentId } = item;
 
         const courseData = await Course.findById(courseId);
@@ -163,28 +184,3 @@ export const handleStripeWebhook = asyncHandler(async (req: Request, res: Respon
   }
   res.status(200).json({ received: true });
 });
-
-const handleInstructorPayout = async (session: any) => {
-  const { email, amount } = session.metadata;
-  const instructor = await Instructor.findOne({ email });
-  const withdrawnAmount = (amount * 1) / 100;
-
-  if (!instructor) {
-    return false;
-  }
-  instructor.earnings = (Number(instructor.earnings) + withdrawnAmount) as number;
-  instructor.totalWithdrawals = (Number(instructor.totalWithdrawals) + 1) as number;
-  instructor.currentBalance = (Number(instructor.currentBalance) - withdrawnAmount) as number;
-
-  const newTransaction = {
-    date: new Date(),
-    method: 'Stripe',
-    status: 'completed',
-    amount: withdrawnAmount
-  };
-
-  instructor.transactions = instructor.transactions || [];
-  instructor.transactions.push(newTransaction);
-  await instructor.save();
-  return true;
-};
