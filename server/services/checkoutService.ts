@@ -9,17 +9,20 @@ import { sumPaise, toPaise, toRupees } from '../utils/money';
 import { inTransaction, isDuplicateKey } from '../utils/transaction';
 import { closeOrders } from './fulfilmentService';
 
+const ON_SALE = { status: 'published', isApproved: true } as const;
+const notAvailable = () => new AppError(409, 'A course in your cart is no longer available. Remove it and try again.');
+
 type Line = { course: ICourse; paise: number };
 
 /** Looks up what the student asked for. The whole cart is refused if any part of it cannot be sold. */
 const priceCourses = async (studentId: string, courseIds: string[]): Promise<Line[]> => {
-  const found = await Course.find({ _id: { $in: courseIds }, status: 'published', isApproved: true });
+  const found = await Course.find({ _id: { $in: courseIds }, ...ON_SALE });
   const byId = new Map(found.map((course) => [String(course._id), course]));
 
   const lines = courseIds.map((courseId) => {
     const course = byId.get(courseId);
     if (!course) {
-      throw new AppError(409, 'A course in your cart is no longer available. Remove it and try again.');
+      throw notAvailable();
     }
     try {
       return { course, paise: toPaise(course.courseFee) };
@@ -93,6 +96,24 @@ const abandonUnopened = (checkoutId: string): Promise<void> => inTransaction(asy
   if (matchedCount !== total) throw openedElsewhere();
 });
 
+/**
+ * Closes payments of a course that were abandoned more than a day ago, in case Stripe's "expired"
+ * event never arrived. Stripe is asked first: the student may have paid, and only our side is late.
+ */
+export const closeAbandonedCheckouts = async (courseId: string): Promise<void> => {
+  const dayAgo = new Date(Date.now() - 24 * 3600 * 1000);
+  const old = await Orders.find({ courseId, status: 'pending', createdAt: { $lt: dayAgo } });
+  for (const { checkoutId, sessionId } of old) {
+    if (!checkoutId) continue;
+    try {
+      if (!sessionId) await abandonUnopened(checkoutId);
+      else if ((await stripe.checkout.sessions.retrieve(sessionId)).status === 'expired') await closeOrders(checkoutId, 'expired');
+    } catch (error) {
+      logger.error(`Abandoned checkout ${checkoutId} could not be closed:`, error); // it stays pending
+    }
+  }
+};
+
 const openedElsewhere = () =>
   new AppError(409, 'A payment for a course in this cart was just started in another window. Please try again.');
 
@@ -109,7 +130,14 @@ const saveOrders = async (studentId: string, checkoutId: string, lines: Line[]):
     holdsCourse: true,
   }));
   try {
-    await inTransaction((tx) => Orders.insertMany(orders, { session: tx }));
+    await inTransaction(async (tx) => {
+      // Changing the course makes a deletion at the same moment conflict with this transaction.
+      const { matchedCount } = await Course.updateMany(
+        { _id: { $in: orders.map((order) => order.courseId) }, ...ON_SALE }, { $inc: { checkouts: 1 } }, { session: tx },
+      );
+      if (matchedCount !== orders.length) throw notAvailable();
+      await Orders.insertMany(orders, { session: tx });
+    });
   } catch (error) {
     throw isDuplicateKey(error) ? openedElsewhere() : error;
   }

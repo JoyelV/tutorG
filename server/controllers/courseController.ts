@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { deleteCourse as deleteUnsoldCourse } from '../services/courseDeletionService';
 import { CourseService } from '../services/courseService';
 import { AuthenticatedRequest } from '../utils/VerifyToken';
 import { asyncHandler } from '../utils/asyncHandler';
@@ -312,7 +313,7 @@ export const deleteCourse = asyncHandler(async (
   res: Response
 ): Promise<void> => {
   const { courseId } = req.params;
-  const deletedCourse = await courseService.deleteCourse(courseId);
+  const deletedCourse = await deleteUnsoldCourse(courseId);
   res.status(200).json(new ApiResponse(200, deletedCourse, 'Course deleted successfully'));
 });
 
@@ -393,33 +394,6 @@ export const getMyStudents = asyncHandler(async (
   const instructorId = req.userId!;
   const count = await courseService.getMyStudentsCount(instructorId);
   res.status(200).json(new ApiResponse(200, { count }));
-});
-
-export const getMyEarnings = asyncHandler(async (
-  req: AuthenticatedRequest,
-  res: Response
-): Promise<void> => {
-  const instructorId = req.userId!;
-  const earnings = await courseService.getMyEarnings(instructorId);
-  res.status(200).json(new ApiResponse(200, { totalEarnings: earnings }));
-});
-
-export const getEarningDetails = asyncHandler(async (
-  req: AuthenticatedRequest,
-  res: Response
-): Promise<void> => {
-  const instructorId = req.userId!;
-  const details = await courseService.getEarningDetails(instructorId);
-  res.status(200).json(new ApiResponse(200, details));
-});
-
-export const getWithdrawalHistory = asyncHandler(async (
-  req: AuthenticatedRequest,
-  res: Response
-): Promise<void> => {
-  const instructorId = req.userId!;
-  const withdrawalHistory = await courseService.getWithdrawalHistory(instructorId);
-  res.status(200).json(new ApiResponse(200, { withdrawalHistory }));
 });
 
 export const getNotifications = asyncHandler(async (

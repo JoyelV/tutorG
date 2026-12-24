@@ -18,6 +18,10 @@ vi.mock('../middlewares/rateLimiter', () => {
   return { generalRateLimiter: pass, authRateLimiter: pass };
 });
 
+// Whether a course may be deleted is tested in tests/integration.
+vi.mock('../services/checkoutService', () => ({ closeAbandonedCheckouts: async () => undefined, startCheckout: vi.fn() }));
+vi.mock('../utils/transaction', () => ({ inTransaction: (work: any) => work(null), isDuplicateKey: () => false }));
+
 const COURSE = '1'.repeat(24);
 const LESSON = '2'.repeat(24);
 const QUIZ = '3'.repeat(24);
@@ -31,7 +35,7 @@ beforeEach(() => { mockAccounts(); });
 describe('an instructor and another instructor\'s course', () => {
   const writes = () => ({
     updateCourse: vi.spyOn(Course, 'findByIdAndUpdate').mockReturnValue(query(course)),
-    deleteCourse: vi.spyOn(Course, 'findByIdAndDelete').mockReturnValue(query(course)),
+    deleteCourse: vi.spyOn(Course, 'findOneAndDelete').mockReturnValue(query(course)),
     saveLesson: vi.spyOn(Lesson.prototype, 'save').mockImplementation(async function (this: any) { return this; } as any),
     updateLesson: vi.spyOn(Lesson, 'findByIdAndUpdate').mockReturnValue(query(lesson)),
     deleteLesson: vi.spyOn(Lesson, 'findByIdAndDelete').mockReturnValue(query(lesson)),
@@ -39,6 +43,8 @@ describe('an instructor and another instructor\'s course', () => {
     deleteQuiz: vi.spyOn(Quiz, 'findOneAndDelete').mockReturnValue(query({})),
   });
   const reads = () => {
+    vi.spyOn(Orders, 'exists').mockReturnValue(query(null));
+    vi.spyOn(Course, 'exists').mockReturnValue(query(null));
     vi.spyOn(Course, 'findById').mockReturnValue(query(course));
     vi.spyOn(Lesson, 'findById').mockReturnValue(query(lesson));
     vi.spyOn(Lesson, 'find').mockReturnValue(query([lesson]));

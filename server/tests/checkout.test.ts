@@ -43,6 +43,8 @@ beforeEach(() => {
   findCourses = vi.spyOn(Course, 'find').mockReturnValue(query([]));
   findOrders = vi.spyOn(Orders, 'find').mockReturnValue(query([]));
   insertOrders = vi.spyOn(Orders, 'insertMany').mockImplementation((async () => { calls.push('orders'); return []; }) as any);
+  // Every course is still on sale when the orders are saved.
+  vi.spyOn(Course, 'updateMany').mockImplementation(((filter: any) => query({ matchedCount: filter._id.$in.length })) as any);
   updateOrders = vi.spyOn(Orders, 'updateMany').mockImplementation((() => { calls.push('update'); return query({ matchedCount: pending().length }); }) as any);
   createSession = vi.spyOn(sessions, 'create').mockImplementation(async () => {
     calls.push('stripe');

@@ -265,14 +265,6 @@ export class CourseRepository {
     return (await Course.findByIdAndUpdate(courseId, courseData, { new: true }).lean().exec()) as Lean<ICourse> | null;
   }
 
-  async deleteCourse(courseId: string): Promise<ICourse> {
-    const course = (await Course.findByIdAndDelete(courseId).lean().exec()) as Lean<ICourse> | null;
-    if (!course) {
-      throw new Error('Course not found');
-    }
-    return course;
-  }
-
   async toggleCourseApproval(courseId: string): Promise<ICourse> {
     const course = await Course.findById(courseId);
     if (!course) {
@@ -403,22 +395,6 @@ export class CourseRepository {
     return studentIds.size;
   }
 
-  async findInstructorEarnings(instructorId: string): Promise<number> {
-    const courses = await Course.find({ instructorId }).lean().exec() as unknown as Lean<ICourse>[];
-    return courses.reduce((acc, course) => acc + (course.students?.length || 0) * course.courseFee, 0);
-  }
-
-  async findInstructorEarningDetails(instructorId: string): Promise<{
-    currentBalance: number;
-    totalWithdrawals: number;
-  }> {
-    const earnings = await this.findInstructorEarnings(instructorId);
-    return { currentBalance: earnings, totalWithdrawals: 0 };
-  }
-
-  async findWithdrawalHistory(instructorId: string): Promise<any[]> {
-    return [];
-  }
   async findNotifications(tutorId: string): Promise<Lean<INotification>[]> {
     return (await Notifications.find({ tutorId }).lean().exec()) as unknown as Lean<INotification>[];
   }

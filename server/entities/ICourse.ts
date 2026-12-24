@@ -70,6 +70,7 @@ export interface ICourse extends Document {
   status: 'draft' | 'reviewed' | 'published' | 'rejected';
   createdAt: Date;
   students: Types.ObjectId[];
+  checkouts?: number;
   averageRating: number;
   reviewCount: number;
   isApproved: boolean;

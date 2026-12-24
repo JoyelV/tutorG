@@ -484,17 +484,6 @@ export class CourseService {
     return updatedCourse;
   }
 
-  async deleteCourse(courseId: string): Promise<ICourse> {
-    if (!mongoose.isValidObjectId(courseId)) {
-      throw new Error('Invalid course ID');
-    }
-    const course = await this.courseRepository.deleteCourse(courseId);
-    if (!course) {
-      throw new Error('Course not found');
-    }
-    return course;
-  }
-
   async publishCourse(courseId: string): Promise<ICourse> {
     const course = await this.courseRepository.publishCourse(courseId);
     if (!course) {
@@ -560,33 +549,6 @@ export class CourseService {
 
   async getMyStudentsCount(instructorId: string): Promise<number> {
     return await this.courseRepository.findInstructorStudentsCount(instructorId);
-  }
-
-  async getMyEarnings(instructorId: string): Promise<number> {
-    const earnings = await this.courseRepository.findInstructorEarnings(instructorId);
-    if (earnings === null) {
-      throw new Error('Instructor not found');
-    }
-    return earnings;
-  }
-
-  async getEarningDetails(instructorId: string): Promise<{
-    currentBalance: number;
-    totalWithdrawals: number;
-  }> {
-    const details = await this.courseRepository.findInstructorEarningDetails(instructorId);
-    if (!details) {
-      throw new Error('Instructor not found');
-    }
-    return details;
-  }
-
-  async getWithdrawalHistory(instructorId: string): Promise<any[]> {
-    const history = await this.courseRepository.findWithdrawalHistory(instructorId);
-    if (!history) {
-      throw new Error('Instructor not found');
-    }
-    return history;
   }
 
   async getNotifications(tutorId: string): Promise<any[]> {
