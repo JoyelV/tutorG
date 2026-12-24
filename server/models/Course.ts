@@ -23,6 +23,11 @@ const CourseSchema = new Schema<ICourse>({
   averageRating: { type: Number, default: 0 },
   reviewCount: { type: Number, default: 0 },
   isApproved: { type: Boolean, default: false },
+  // Append-only audit of approval decisions and of edits that returned the course to review.
+  approvalHistory: {
+    type: [{ _id: false, action: String, at: { type: Date, default: Date.now }, note: String }],
+    default: undefined,
+  },
   // Counts started checkouts. Its purpose is that a checkout changes the course, see deleteCourse.
   checkouts: { type: Number, default: 0, select: false },
 });

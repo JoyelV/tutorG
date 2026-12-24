@@ -45,6 +45,8 @@ describe('an instructor and another instructor\'s course', () => {
   const reads = () => {
     vi.spyOn(Orders, 'exists').mockReturnValue(query(null));
     vi.spyOn(Course, 'exists').mockReturnValue(query(null));
+    // A lesson change marks a live course for re-review; this course is a draft, so it is a no-op.
+    vi.spyOn(Course, 'updateOne').mockReturnValue(query({ acknowledged: true }));
     vi.spyOn(Course, 'findById').mockReturnValue(query(course));
     vi.spyOn(Lesson, 'findById').mockReturnValue(query(lesson));
     vi.spyOn(Lesson, 'find').mockReturnValue(query([lesson]));

@@ -442,7 +442,10 @@ export class CourseService {
     ) {
       throw new Error('All required fields must be filled');
     }
-    return await this.courseRepository.createLesson(lessonData);
+    const lesson = await this.courseRepository.createLesson(lessonData);
+    // New lesson content was not in the approved course, so a live course goes back for review.
+    await this.courseRepository.markCoursePendingReview(lessonData.courseId, 'lesson added');
+    return lesson;
   }
 
   async deleteLesson(lessonId: string): Promise<void> {
@@ -450,6 +453,7 @@ export class CourseService {
     if (!lesson) {
       throw new Error('Lesson not found');
     }
+    await this.courseRepository.markCoursePendingReview(lesson.courseId, 'lesson deleted');
   }
 
   async getLessonsByCourseId(courseId: string): Promise<any[]> {
@@ -493,30 +497,46 @@ export class CourseService {
     if (!updatedLesson) {
       throw new Error('Failed to update lesson');
     }
+    // Edited lesson content differs from what was approved, so a live course returns to review.
+    await this.courseRepository.markCoursePendingReview(existingLesson.courseId, 'lesson edited');
     return updatedLesson;
   }
 
-  async editCourse(courseId: string, courseData: Partial<ICourse>): Promise<ICourse> {
-    const { category } = courseData;
-    let subCategory = '';
+  /** Material fields: changing any of these on a live course requires a fresh admin review. */
+  private static readonly MATERIAL_FIELDS: (keyof ICourse)[] = [
+    'title', 'subtitle', 'description', 'category', 'subCategory', 'level', 'courseFee',
+    'language', 'duration', 'requirements', 'learningPoints', 'targetAudience', 'thumbnail', 'trailer',
+  ];
 
-    if (category) {
-      const categoryData = await this.courseRepository.findCategoryById(category);
+  async editCourse(courseId: string, courseData: Partial<ICourse>): Promise<ICourse> {
+    const existing = await this.courseRepository.findCourseById(courseId);
+    if (!existing) {
+      throw new AppError(404, 'Course not found');
+    }
+
+    if (courseData.category) {
+      const categoryData = await this.courseRepository.findCategoryById(courseData.category);
       if (!categoryData) {
-        throw new Error(`Category '${category}' not found`);
+        throw new Error(`Category '${courseData.category}' not found`);
       }
-      subCategory = categoryData.subCategories[0]?.name || '';
       courseData = {
         ...courseData,
         category: categoryData.categoryName,
-        subCategory,
+        subCategory: categoryData.subCategories[0]?.name || '',
       };
     }
 
-    const updatedCourse = await this.courseRepository.updateCourse(courseId, courseData);
+    // Only a real change to a material field matters: a save that changes nothing must not drag a
+    // live course pointlessly back into review.
+    const changed = CourseService.MATERIAL_FIELDS.some(
+      (key) => courseData[key] !== undefined && String(courseData[key]) !== String((existing as any)[key] ?? ''),
+    );
+    // An approved or published course whose content changed must be approved again before sale.
+    const review = changed && (existing.isApproved || existing.status === 'published');
 
+    const updatedCourse = await this.courseRepository.applyCourseEdit(courseId, courseData, review);
     if (!updatedCourse) {
-      throw new Error('Course not found');
+      throw new AppError(404, 'Course not found');
     }
     return updatedCourse;
   }

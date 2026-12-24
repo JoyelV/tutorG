@@ -267,34 +267,72 @@ export class CourseRepository {
     return (await Course.findByIdAndUpdate(courseId, courseData, { new: true }).lean().exec()) as Lean<ICourse> | null;
   }
 
+  /**
+   * Applies an instructor's content edit. When `review` is set, the course is returned to pending
+   * review (unapproved, status 'reviewed') in the SAME atomic update and the change is recorded, so
+   * an edit can never leave approved content changed, and a concurrent admin approval cannot be lost.
+   */
+  async applyCourseEdit(courseId: string, fields: Partial<ICourse>, review: boolean): Promise<Lean<ICourse> | null> {
+    const update: Record<string, any> = { $set: { ...fields } };
+    if (review) {
+      update.$set.isApproved = false;
+      update.$set.status = 'reviewed';
+      update.$push = { approvalHistory: { action: 'edited_pending_review', at: new Date() } };
+    }
+    return (await Course.findByIdAndUpdate(courseId, update, { new: true }).lean().exec()) as Lean<ICourse> | null;
+  }
+
+  /**
+   * A lesson change on a LIVE course returns it to pending review. Atomic and conditional: a course
+   * that was only a draft (never approved) is left as a draft.
+   */
+  async markCoursePendingReview(courseId: string, note: string): Promise<void> {
+    await Course.updateOne(
+      { _id: courseId, $or: [{ isApproved: true }, { status: 'published' }] },
+      { $set: { isApproved: false, status: 'reviewed' }, $push: { approvalHistory: { action: 'edited_pending_review', at: new Date(), note } } },
+    );
+  }
+
   async toggleCourseApproval(courseId: string): Promise<ICourse> {
-    const course = await Course.findById(courseId);
+    // Atomic flip with an audit entry, so a concurrent instructor edit cannot be silently lost.
+    const course = await Course.findByIdAndUpdate(
+      courseId,
+      [
+        { $set: { isApproved: { $not: ['$isApproved'] } } },
+        { $set: { approvalHistory: { $concatArrays: [{ $ifNull: ['$approvalHistory', []] }, [{ action: { $cond: ['$isApproved', 'approved', 'unapproved'] }, at: '$$NOW' }]] } } },
+      ],
+      { new: true },
+    ).lean().exec();
     if (!course) {
       throw new Error('Course not found');
     }
-    course.isApproved = !course.isApproved;
-    await course.save();
-    return course.toObject() as ICourse;
+    return course as unknown as ICourse;
   }
 
   async publishCourse(courseId: string): Promise<ICourse> {
-    const course = await Course.findById(courseId);
+    // Publishing is the admin's approve-and-publish action: it is the only path that marks content
+    // approved, so the course goes on sale (ON_SALE needs both status 'published' and isApproved).
+    const course = await Course.findByIdAndUpdate(
+      courseId,
+      { $set: { status: 'published', isApproved: true }, $push: { approvalHistory: { action: 'approved', at: new Date() } } },
+      { new: true },
+    ).lean().exec();
     if (!course) {
       throw new Error('Course not found');
     }
-    course.status = 'published';
-    await course.save();
-    return course.toObject() as ICourse;
+    return course as unknown as ICourse;
   }
 
   async rejectCourse(courseId: string): Promise<ICourse> {
-    const course = await Course.findById(courseId);
+    const course = await Course.findByIdAndUpdate(
+      courseId,
+      { $set: { status: 'rejected', isApproved: false }, $push: { approvalHistory: { action: 'rejected', at: new Date() } } },
+      { new: true },
+    ).lean().exec();
     if (!course) {
       throw new Error('Course not found');
     }
-    course.status = 'rejected';
-    await course.save();
-    return course.toObject() as ICourse;
+    return course as unknown as ICourse;
   }
 
   async createNotification(notificationData: {

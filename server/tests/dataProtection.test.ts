@@ -160,7 +160,9 @@ describe('protected fields cannot be written by their owner', () => {
     const res = await request(app).put(`/api/instructor/courses/${COURSE}`).set(as.tutor())
       .send({ title: 'A new title', requirements: 'Some', ...courseAttack });
     expect(res.status).toBe(200);
-    expect(update).toHaveBeenCalledWith(COURSE, { title: 'A new title', requirements: 'Some' }, expect.anything());
+    // Only the allowed fields reach the database, wrapped in $set; isApproved, status and
+    // instructorId from the attack body never appear.
+    expect(update).toHaveBeenCalledWith(COURSE, { $set: { title: 'A new title', requirements: 'Some' } }, expect.anything());
   });
 });
 

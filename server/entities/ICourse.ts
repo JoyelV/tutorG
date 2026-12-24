@@ -74,6 +74,8 @@ export interface ICourse extends Document {
   averageRating: number;
   reviewCount: number;
   isApproved: boolean;
+  /** Append-only record of approval decisions and of edits that sent the course back for review. */
+  approvalHistory?: { action: string; at: Date; note?: string }[];
 }
 
 export interface IPopulatedFeedback {
