@@ -24,17 +24,6 @@ const Pagenotfound = lazy(() => import('../components/common/PageNotFound'));
 const Earnings = lazy(() => import('../pages/instructor/MyEarnings'));
 const ChatApp = lazy(() => import('../pages/instructor/Messages'));
 
-import { loadStripe } from '@stripe/stripe-js';
-import { Elements } from '@stripe/react-stripe-js';
-
-const stripePublicKey = process.env.REACT_APP_STRIPE_PUBLISHABLE_KEY;
-
-if (!stripePublicKey) {
-    throw new Error("Stripe public key is missing in environment variables.");
-}
-
-const stripePromise = loadStripe(stripePublicKey);
-
 const PrivateRoute = ({ element }: { element: JSX.Element }) => {
     const { auth } = useAuth();
     return auth?.role === 'instructor' ? element : <Navigate to="/instructor/" replace />;
@@ -59,14 +48,7 @@ const InstructorRoutes = () => {
                     <Route path="/my-courses" element={<MyCourses />} />
                     <Route path="/messages" element={<ChatApp />} />
                     <Route path="/my-students" element={<StudentsList />} />
-                    <Route
-                        path="/my-earnings"
-                        element={
-                            <Elements stripe={stripePromise}>
-                                <Earnings />
-                            </Elements>
-                        }
-                    />
+                    <Route path="/my-earnings" element={<Earnings />} />
                     <Route path="/course-view/:courseId" element={<ErrorBoundary><CourseView /></ErrorBoundary>} />
                     <Route path="/course-edit/:courseId" element={<EditCourse />} />
                     <Route path="/addQuiz/:courseId" element={<AddQuizForm />} />

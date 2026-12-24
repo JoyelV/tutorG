@@ -51,10 +51,10 @@ export const courseService = {
     getStudentsStats: () => api.get('/instructor/stats/students-total'),
     getEarningsStats: () => api.get('/instructor/stats/earnings-total'),
     getEarningsDetails: () => api.get('/instructor/earnings/details'),
-    getWithdrawals: () => api.get('/instructor/withdrawals'),
+    getEarningsHistory: (page: number) => api.get('/instructor/earnings/history', { params: { page } }),
+    simulatePayout: (data: { amount: string; requestId: string }) => api.post('/instructor/payouts/simulated', data),
     getMyStudents: (params?: any) => api.get('/instructor/students', { params }),
     getStudentsChat: () => api.get('/instructor/students-chat'),
-    createCheckoutSession: (data: any) => api.post('/instructor/create-checkout-session', data),
 };
 
 

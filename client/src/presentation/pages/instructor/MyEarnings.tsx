@@ -1,345 +1,205 @@
-import { useState, useEffect } from "react";
-import { Card, CardContent, Typography, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField } from "@mui/material";
-import { Bar, Pie } from "react-chartjs-2";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography } from "@mui/material";
+import { toast } from "react-toastify";
 import { courseService } from "../../../infrastructure/api/courseService";
-import { useElements, useStripe } from '@stripe/react-stripe-js';
-import { useLocation } from 'react-router-dom';
-import { toast, ToastContainer } from 'react-toastify';
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  BarElement,
-  ArcElement,
-  Title,
-  Tooltip,
-  Legend,
-} from 'chart.js';
 
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  BarElement,
-  ArcElement,
-  Title,
-  Tooltip,
-  Legend
-);
-
-interface ChartData {
-  bar: {
-    labels: string[];
-    datasets: Array<{
-      label: string;
-      data: number[];
-      backgroundColor: string[];
-      borderColor: string[];
-      borderWidth: number;
-    }>;
-  };
-  pie: {
-    labels: string[];
-    datasets: Array<{
-      data: number[];
-      backgroundColor: string[];
-    }>;
-  };
+/** Amounts are whole paise (1/100 rupee), exactly as the server calculated them. */
+interface EarningsSummary {
+  sharePercent: number;
+  grossSalesPaise: number;
+  grossEarningsPaise: number;
+  refundsPaise: number;
+  netEarningsPaise: number;
+  simulatedPayoutsPaise: number;
+  availableBalancePaise: number;
+  actualPayoutsSupported: boolean;
 }
 
+interface HistoryEntry {
+  type: "sale" | "refund" | "simulated_payout";
+  date: string;
+  courseTitle?: string;
+  orderPaise?: number;
+  amountPaise: number;
+}
+
+interface History {
+  page: number;
+  pages: number;
+  entries: HistoryEntry[];
+}
+
+const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+const money = (paise: number) => rupees.format(paise / 100);
+
+const TYPE_LABELS: Record<HistoryEntry["type"], string> = {
+  sale: "Sale",
+  refund: "Refund",
+  simulated_payout: "Simulated payout",
+};
+
 const Earnings = () => {
-  const [stats, setStats] = useState<{
-    totalRevenue: number;
-    currentBalance: number;
-    totalWithdrawals: number;
-  }>({
-    totalRevenue: 0,
-    currentBalance: 0,
-    totalWithdrawals: 0,
-  });
+  const [summary, setSummary] = useState<EarningsSummary | null>(null);
+  const [history, setHistory] = useState<History | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [saving, setSaving] = useState(false);
+  // Stays the same when a request is repeated, so that the server records the payout only once.
+  const requestId = useRef("");
 
-  const [chartData, setChartData] = useState<ChartData>({
-    bar: { labels: [], datasets: [] },
-    pie: { labels: [], datasets: [] },
-  });
-
-  const [openModal, setOpenModal] = useState(false);
-  const [withdrawAmount, setWithdrawAmount] = useState("");
-  const [withdrawalHistory, setWithdrawalHistory] = useState<any[]>([]);
-  const location = useLocation();
-
-  const [currentPage, setCurrentPage] = useState(1);
-  const rowsPerPage = 5;
-  const totalPages = Math.ceil(withdrawalHistory.length / rowsPerPage);
-
-  const paginatedData = withdrawalHistory.slice(
-    (currentPage - 1) * rowsPerPage,
-    currentPage * rowsPerPage
-  );
-
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-
-  const toggleSidebar = () => {
-    setIsSidebarOpen(!isSidebarOpen);
-  };
-
-  const handleOpenModal = () => {
-    setOpenModal(true);
-  };
-
-  const handleCloseModal = () => {
-    setOpenModal(false);
-  };
-  const stripe = useStripe();
-  const elements = useElements();
-
-  const handleWithdrawSubmit = async () => {
-    if (!withdrawAmount) {
-      toast.error("Please enter a withdrawal amount.", { position: "top-right" });
-      return;
-    }
-
-    const withdrawalAmount = parseFloat(withdrawAmount);
-
-    if (isNaN(withdrawalAmount) || withdrawalAmount <= 0) {
-      toast.error("Please enter a valid withdrawal amount.", { position: "top-right" });
-      return;
-    }
-
-    if (withdrawalAmount > stats.currentBalance) {
-      toast.error("Insufficient balance. You cannot withdraw more than your current balance.", {
-        position: "top-right",
-      });
-      return;
-    }
-
+  const load = useCallback(async (page: number) => {
     try {
-      const response = await courseService.createCheckoutSession({
-        amount: withdrawAmount,
-      });
-
-      const { sessionId } = response.data;
-
-      if (stripe) {
-        const { error } = await stripe.redirectToCheckout({ sessionId });
-
-        if (error) {
-          console.error('Error redirecting to checkout', error);
-          toast.error("Something went wrong. Please try again.", { position: "top-right" });
-        }
-      }
+      const [summaryResponse, historyResponse] = await Promise.all([
+        courseService.getEarningsDetails(),
+        courseService.getEarningsHistory(page),
+      ]);
+      setSummary(summaryResponse.data);
+      setHistory(historyResponse.data);
+      setFailed(false);
     } catch (error) {
-      console.error('Error during withdrawal:', error);
-      toast.error("An error occurred while processing the withdrawal.", { position: "top-right" });
+      console.error("Error fetching earnings:", error);
+      setFailed(true);
+    }
+  }, []);
+
+  useEffect(() => { load(1); }, [load]);
+
+  const changeAmount = (value: string) => {
+    setAmount(value);
+    requestId.current = crypto.randomUUID();
+  };
+
+  const openDialog = () => {
+    changeAmount("");
+    setOpen(true);
+  };
+
+  const submitPayout = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      await courseService.simulatePayout({ amount: amount.trim(), requestId: requestId.current });
+      toast.success("Simulated payout recorded. No money was sent.");
+      setOpen(false);
+      await load(1);
+    } catch (error: any) {
+      toast.error(error.response?.data?.message ?? "The simulated payout could not be recorded. Please try again.");
+    } finally {
+      setSaving(false);
     }
   };
 
-  useEffect(() => {
-    const fetchStats = async () => {
-      try {
-        const coursesResponse = await courseService.getPublishedCoursesCount();
-        const myCoursesResponse = await courseService.getTotalCoursesCount();
-        const studentsResponse = await courseService.getStudentsStats();
-        const earningsResponse = await courseService.getEarningsStats();
-        const response = await courseService.getEarningsDetails();
-        const historyResponse = await courseService.getWithdrawals();
+  if (failed) {
+    return (
+      <div className="p-2">
+        <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => load(1)}>Try again</Button>}>
+          Your earnings could not be loaded.
+        </Alert>
+      </div>
+    );
+  }
+  if (!summary || !history) return <Typography className="p-2">Loading your earnings…</Typography>;
 
-        const currentBalance = response.data.currentBalance;
-        const totalWithdrawals = response.data.totalWithdrawals;
-
-        const totalCourses = coursesResponse.data.count || 0;
-        const myCourses = myCoursesResponse.data.count || 0;
-        const totalStudents = studentsResponse.data.count || 0;
-        const earnings = earningsResponse.data.totalEarnings || 0;
-
-        setStats({
-          totalRevenue: earnings,
-          currentBalance: currentBalance,
-          totalWithdrawals: totalWithdrawals,
-        });
-
-        setWithdrawalHistory(historyResponse.data.withdrawalHistory);
-
-        setChartData({
-          bar: {
-            labels: ["Total Courses", "My Courses", "Students", "Earnings"],
-            datasets: [
-              {
-                label: "Statistics",
-                data: [totalCourses, myCourses, totalStudents, earnings],
-                backgroundColor: [
-                  "rgba(75, 192, 192, 0.6)",
-                  "rgba(54, 162, 235, 0.6)",
-                  "rgba(255, 206, 86, 0.6)",
-                  "rgba(255, 99, 132, 0.6)",
-                ],
-                borderColor: [
-                  "rgba(75, 192, 192, 1)",
-                  "rgba(54, 162, 235, 1)",
-                  "rgba(255, 206, 86, 1)",
-                  "rgba(255, 99, 132, 1)",
-                ],
-                borderWidth: 1,
-              },
-            ],
-          },
-          pie: {
-            labels: ["Total Courses", "My Courses", "Students", "Earnings"],
-            datasets: [
-              {
-                data: [totalCourses, myCourses, totalStudents, earnings],
-                backgroundColor: ["#36A2EB", "#FF6384", "#FFCE56", "#4BC0C0"],
-              },
-            ],
-          },
-        });
-      } catch (error) {
-        console.error("Error fetching data:", error);
-      }
-    };
-
-    fetchStats();
-
-    const queryParams = new URLSearchParams(location.search);
-    if (queryParams.get("session_id")) {
-      toast.success("Payment successful! Your withdrawal has been processed.", {
-        position: "top-right",
-      });
-    }
-  }, [location.search]);
-
-  const handlePageChange = (page: number) => {
-    if (page > 0 && page <= totalPages) {
-      setCurrentPage(page);
-    }
-  };
+  const figures = [
+    { label: "Gross earnings", paise: summary.grossEarningsPaise, note: `${summary.sharePercent}% of ${money(summary.grossSalesPaise)} in sales` },
+    { label: "Refunds and deductions", paise: 0 - summary.refundsPaise, note: "Your share of money returned to students" },
+    { label: "Net earnings", paise: summary.netEarningsPaise, note: "Gross earnings less refunds" },
+    { label: "Simulated payouts", paise: 0 - summary.simulatedPayoutsPaise, note: "Recorded in TutorG only, not sent to a bank" },
+    { label: "Available balance", paise: summary.availableBalancePaise, note: "Net earnings less simulated payouts" },
+    ...(summary.actualPayoutsSupported ? [] : [{ label: "Actual payouts", paise: null, note: "Not supported: TutorG cannot transfer money" }]),
+  ];
 
   return (
     <div className="p-2">
-      <Typography variant="h5" className="mb-4">
-        My Earnings
-      </Typography>
+      <Typography variant="h5" component="h1" gutterBottom>My Earnings</Typography>
 
-      {/* Statistics Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-        {[{ label: "Total Revenue", value: stats.totalRevenue },
-        { label: "Current Balance", value: stats.currentBalance },
-        { label: "Total Withdrawals", value: stats.totalWithdrawals },
-        ].map((stat, index) => (
-          <Card
-            key={index}
-            className={`p-2 text-white ${index % 2 === 0
-              ? "bg-gradient-to-r from-blue-500 to-purple-600"
-              : "bg-gradient-to-r from-green-400 to-teal-500"
-              }`}
-          >
-            <CardContent>
-              <div className="flex items-center justify-between">
-                <div
-                  className={`h-12 w-12 rounded-full flex items-center justify-center ${index % 2 === 0 ? "bg-blue-700" : "bg-green-600"
-                    }`}
-                >
-                  <span className="text-xl font-bold">{index + 1}</span>
-                </div>
-                <Typography variant="h6" className="font-bold text-right">
-                  {Math.round(stat.value)}
-                </Typography>
-              </div>
-              <Typography variant="subtitle2" className="mt-4 opacity-90">
-                {stat.label}
-              </Typography>
-            </CardContent>
-          </Card>
+      <Alert severity="info" className="mb-6">
+        Payouts in TutorG are simulated. They change the balance shown here, but no money is sent to your bank account.
+      </Alert>
+
+      <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
+        {figures.map(({ label, paise, note }) => (
+          <div key={label} className="bg-white border rounded-lg shadow-sm p-4">
+            <dt className="text-sm font-semibold text-gray-600">{label}</dt>
+            <dd className={`text-2xl font-bold my-1 ${paise !== null && paise < 0 ? "text-red-700" : "text-gray-900"}`}>
+              {paise === null ? "Not available" : money(paise)}
+            </dd>
+            <dd className="text-sm text-gray-600">{note}</dd>
+          </div>
         ))}
-      </div>
+      </dl>
 
-      {/* Graph Section */}
-      <div className="bg-white p-6 rounded shadow-md mb-8">
-        <Typography variant="subtitle1" className="font-semibold mb-4">
-          Statistics Overview
-        </Typography>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="h-60">
-            <Bar data={chartData.bar} options={{ maintainAspectRatio: false }} />
-          </div>
-          <div className="h-60">
-            <Pie data={chartData.pie} options={{ maintainAspectRatio: false }} />
-          </div>
-        </div>
-      </div>
+      {summary.availableBalancePaise < 0 && (
+        <Alert severity="warning" className="mb-6">
+          Your balance is negative, because a sale was refunded after a simulated payout. New sales are set against it.
+        </Alert>
+      )}
 
-      {/* Withdraw Section */}
-      <Button variant="contained" color="warning" onClick={handleOpenModal}>
-        Withdraw Money
+      <Button variant="contained" onClick={openDialog} disabled={summary.availableBalancePaise <= 0}>
+        Simulate a payout
       </Button>
 
-      {/* Withdraw Modal */}
-      <Dialog open={openModal} onClose={handleCloseModal}>
-        <DialogTitle>Withdraw Money</DialogTitle>
-        <DialogContent>
-          <Typography variant="subtitle1" className="mb-4">
-            Enter the amount you want to withdraw
-          </Typography>
-          <TextField
-            label="Amount"
-            variant="outlined"
-            type="number"
-            fullWidth
-            value={withdrawAmount}
-            onChange={(e) => setWithdrawAmount(e.target.value)}
-            margin="normal"
-          />
-          <Typography variant="body2" className="mt-2">
-            Note: Your withdrawal will be processed through Stripe.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleCloseModal} color="primary">
-            Cancel
-          </Button>
-          <Button onClick={handleWithdrawSubmit} color="primary">
-            Submit
-          </Button>
-        </DialogActions>
+      <Dialog open={open} onClose={() => !saving && setOpen(false)} aria-labelledby="payout-title">
+        <form onSubmit={submitPayout}>
+          <DialogTitle id="payout-title">Simulate a payout</DialogTitle>
+          <DialogContent>
+            <Typography gutterBottom>Available balance: {money(summary.availableBalancePaise)}</Typography>
+            <TextField
+              label="Amount in ₹"
+              value={amount}
+              onChange={(event) => changeAmount(event.target.value)}
+              inputProps={{ inputMode: "decimal" }}
+              margin="normal"
+              fullWidth
+              required
+              autoFocus
+            />
+            <Typography variant="body2">This is a simulation. No money will be sent.</Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setOpen(false)} disabled={saving}>Cancel</Button>
+            <Button type="submit" variant="contained" disabled={saving}>{saving ? "Recording…" : "Record simulated payout"}</Button>
+          </DialogActions>
+        </form>
       </Dialog>
 
-      {/* Withdrawal History Table */}
-      <div className="mt-8 overflow-x-auto">
-        <table className="min-w-full table-auto text-center">
-          <thead>
-            <tr>
-              <th className="px-4 py-2">Date</th>
-              <th className="px-4 py-2">Amount</th>
-              <th className="px-4 py-2">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {paginatedData.map((historyItem, index) => (
-              <tr key={index} className="border-t text-center">
-                <td className="px-4 py-2">  {new Date(historyItem.date).toLocaleDateString("en-GB")} </td>
-                <td className="px-4 py-2">${historyItem.amount}</td>
-                <td className="px-4 py-2">{historyItem.status}</td>
+      <Typography variant="h6" component="h2" className="pt-8" gutterBottom>History</Typography>
+      {history.entries.length === 0 ? (
+        <Typography>No sales yet. Your sales, refunds and simulated payouts will be listed here.</Typography>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="min-w-full bg-white text-left">
+            <thead>
+              <tr className="border-b">
+                <th scope="col" className="px-4 py-2">Date</th>
+                <th scope="col" className="px-4 py-2">Type</th>
+                <th scope="col" className="px-4 py-2">Course</th>
+                <th scope="col" className="px-4 py-2 text-right whitespace-nowrap">Student paid</th>
+                <th scope="col" className="px-4 py-2 text-right whitespace-nowrap">Your balance</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-
-        {/* Pagination Controls */}
-        <div className="flex justify-center mt-4">
-          <Button
-            disabled={currentPage === 1}
-            onClick={() => handlePageChange(currentPage - 1)}
-          >
-            Previous
-          </Button>
-          <Button
-            disabled={currentPage === totalPages}
-            onClick={() => handlePageChange(currentPage + 1)}
-          >
-            Next
-          </Button>
+            </thead>
+            <tbody>
+              {history.entries.map((entry, index) => (
+                <tr key={index} className="border-b">
+                  <td className="px-4 py-2 whitespace-nowrap">{new Date(entry.date).toLocaleDateString("en-GB")}</td>
+                  <td className="px-4 py-2 whitespace-nowrap">{TYPE_LABELS[entry.type]}</td>
+                  <td className="px-4 py-2">{entry.courseTitle ?? "–"}</td>
+                  <td className="px-4 py-2 text-right whitespace-nowrap">{entry.orderPaise === undefined ? "–" : money(entry.orderPaise)}</td>
+                  <td className="px-4 py-2 text-right whitespace-nowrap font-semibold">{entry.amountPaise > 0 && "+"}{money(entry.amountPaise)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-      </div>
-      <ToastContainer />
+      )}
+      {history.pages > 1 && (
+        <div className="flex justify-center items-center gap-2 mt-4">
+          <Button disabled={history.page <= 1} onClick={() => load(history.page - 1)}>Previous</Button>
+          <span>Page {history.page} of {history.pages}</span>
+          <Button disabled={history.page >= history.pages} onClick={() => load(history.page + 1)}>Next</Button>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { courseService } from "../../../infrastructure/api/courseService";
 import { useNavigate } from "react-router-dom";
+import { toast } from "react-toastify";
 import CardSkeleton from "../../components/common/CardSkeleton";
 
 interface Course {
@@ -92,8 +93,9 @@ const MyCourses: React.FC = () => {
     try {
       await courseService.deleteCourse(courseId);
       setCourses(courses.filter((course) => course._id !== courseId));
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error deleting course:", error);
+      toast.error(error.response?.data?.message ?? "The course could not be deleted. Please try again.");
     }
   };
 

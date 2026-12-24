@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import StatsCard from '../../components/instructor/StatsCard';
 import { courseService } from '../../../infrastructure/api/courseService';
-import ChartComponent from '../../components/instructor/EnrolledVsCoursesChart';
 import { useAuth } from '../../../infrastructure/context/AuthContext';
 import { Navigate } from 'react-router-dom';
+
+const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 
 const InstructorDashboard = () => {
   const { auth } = useAuth();
@@ -49,16 +50,11 @@ const InstructorDashboard = () => {
   return (
     <div className="p-4">
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
         <StatsCard label="Approved Courses" value={stats.enrolledCourses} icon={<div>📘</div>} />
         <StatsCard label="My Total Courses" value={stats.myCourses} icon={<div>🎓</div>} />
         <StatsCard label="My Students" value={stats.myStudents} icon={<div>📘</div>} />
-        <StatsCard label="My Earnings" value={stats.myEarnings} icon={<div>🎓</div>} />
-      </div>
-
-      {/* Charts and Activity Feed */}
-      <div className="flex flex-col col-span-1 lg:col-span-1 mt-10">
-        <ChartComponent />
+        <StatsCard label="Net Earnings" value={rupees.format(stats.myEarnings)} icon={<div>🎓</div>} />
       </div>
     </div>
   );
