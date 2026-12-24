@@ -66,7 +66,56 @@ export class QuizService {
     return this.quizRepository.deleteQuiz(courseId, quizId);
   }
 
-  async submitQuiz(quizId: string, userId: string, answers: any[]): Promise<any> {
-    return this.userQuizResponseRepository.submitQuiz(quizId, userId, answers);
+  /**
+   * Scores a quiz attempt on the server against the stored answer key. The client sends only which
+   * option it picked per question; the score, the key and the result are never taken from it.
+   * Every answer must refer to a real question of THIS quiz, each question at most once, and the
+   * chosen value must be one of that question's options — so fabricated, foreign, duplicated or
+   * out-of-range answers are refused and can never inflate the score beyond the question count.
+   */
+  async submitQuiz(quizId: string, userId: string, answers: { questionId: string; answer: string }[]): Promise<any> {
+    const quiz = await this.quizRepository.findById(quizId);
+    if (!quiz) {
+      throw new AppError(404, 'Quiz not found');
+    }
+
+    const questions = new Map<string, { answer: string; options: string[] }>(
+      quiz.questions.map((question: any) => [String(question._id), question]),
+    );
+
+    const answered = new Set<string>();
+    let score = 0;
+    for (const { questionId, answer } of answers) {
+      const id = String(questionId);
+      const question = questions.get(id);
+      if (!question) {
+        throw new AppError(400, 'An answer refers to a question that is not part of this quiz');
+      }
+      if (answered.has(id)) {
+        throw new AppError(400, 'A question was answered more than once');
+      }
+      answered.add(id);
+      if (!question.options.includes(answer)) {
+        throw new AppError(400, 'An answer is not one of the options for its question');
+      }
+      if (question.answer === answer) {
+        score += 1;
+      }
+    }
+
+    const result = await this.userQuizResponseRepository.recordAttempt(quizId, userId, answers, score);
+    if (result === 'max') {
+      return { status: 400, message: 'Maximum attempts exceeded for this quiz' };
+    }
+    return {
+      status: 200,
+      message: {
+        score,
+        totalQuestions: quiz.questions.length,
+        correctAnswers: score,
+        attempts: result.attempts,
+        message: 'Quiz submitted successfully',
+      },
+    };
   }
 }

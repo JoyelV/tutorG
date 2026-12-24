@@ -184,7 +184,7 @@ describe('course content needs a purchase', () => {
 
   it.each([
     ['get', `/quizzes/${COURSE}`, undefined],
-    ['post', '/quizzes/attempt', { quizId: QUIZ, answers: [] }],
+    ['post', '/quizzes/attempt', { quizId: QUIZ, answers: [{ questionId: LESSON, answer: 'a' }] }],
     ['put', `/progress/${COURSE}`, { completedLesson: LESSON }],
     ['patch', `/rating/${COURSE}`, { rating: 5, feedback: 'great' }],
     ['get', `/courses-complete/${COURSE}`, undefined],

@@ -14,6 +14,7 @@ import { QuizController } from '../controllers/quizController'
 import { getCategories } from '../controllers/categoryController';
 import { validate } from '../middlewares/validate';
 import { checkoutSchema } from '../validations/checkoutSchema';
+import { quizAttemptSchema } from '../validations/quizSchema';
 import { forgotPasswordSchema, googleLoginSchema, loginSchema, registerSchema, resetPasswordSchema, verifyRegistrationSchema } from '../validations/authSchema';
 import { changeEmailSchema, confirmEmailSchema, updatePasswordSchema, updateProfileSchema } from '../validations/userSchema';
 import { limitByIp } from '../middlewares/rateLimiter';
@@ -231,7 +232,7 @@ router.patch('/rating/:courseId', student, updateCourseRating);
 router.get('/feedbacks/:courseId', getCourseWithFeedbacks);
 router.get('/instructorData/:instructorId', getPublicInstructorData);
 router.get('/quizzes/:courseId', student, quizController.getQuizzesForStudent);
-router.post('/quizzes/attempt', student, quizController.submitQuiz);
+router.post('/quizzes/attempt', student, validate(quizAttemptSchema), quizController.submitQuiz);
 router.put('/progress/:id', student, updateProgress);
 router.get('/notifications', verifyToken, getNotifications);
 router.put('/instructorRating/:instructorId', student, addInstructorRating);

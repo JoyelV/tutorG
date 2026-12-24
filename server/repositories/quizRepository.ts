@@ -20,6 +20,11 @@ export class QuizRepository {
     return quiz ? String(quiz.courseId) : null;
   }
 
+  /** The full quiz, including the answer key, for server-side scoring. Never sent to a student. */
+  async findById(quizId: string): Promise<any | null> {
+    return Quiz.findById(quizId).lean().exec();
+  }
+
   async getQuizById(courseId: string, quizId: string): Promise<any> {
     const quiz = await Quiz.findOne({ _id: quizId, courseId });
     if (!quiz) {
