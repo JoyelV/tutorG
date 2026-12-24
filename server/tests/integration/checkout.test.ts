@@ -48,6 +48,13 @@ describe('checkouts in several windows', () => {
     expect(await balanceOf(tutor)).toBe(100);
   });
 
+  it.each([[0], [10], [18]])('the second started %i ms into the first one\'s call to Stripe leaves one payable page', async (delay) => {
+    const first = checkout(node, react).then((res) => res);
+    await vi.waitFor(() => expect(stripe.create).toHaveBeenCalledTimes(1), { interval: 1 });
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    expectOnePayablePage([await checkout(react, vue), await first]);
+  });
+
   it('with overlapping carts leave one payable page', async () => {
     const results = await Promise.all([checkout(node, react), checkout(react, vue), checkout(vue, node)]);
     expectOnePayablePage(results);
