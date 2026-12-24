@@ -24,4 +24,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-${{ runner.os }}-${{ hashFiles('server/package-lock.json') }}
+      - run: npm run test:integration
       - run: npm run build
