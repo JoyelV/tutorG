@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../../../infrastructure/context/AuthContext";
-import api from "../../../infrastructure/api/api";
+import { authService } from "../../../infrastructure/api/authService";
 
 const Sidebar: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -13,17 +13,10 @@ const Sidebar: React.FC = () => {
   const activeLinkClasses = "bg-orange-500 text-white";
 
   const handleLogout = async () => {
-    try {
-      const response = await api.post("/instructor/logout", { withCredentials: true });
-      console.log('API Response in instructor:', response);
-
-      if (response.status === 200) {
-        logout();
-        navigate("/instructor");
-      }
-    } catch (error) {
-      console.error("Logout failed", error);
-    }
+    // If the server cannot be reached, this browser still forgets the login.
+    await authService.logout("instructor").catch(() => undefined);
+    logout();
+    navigate("/instructor");
   };
 
   return (

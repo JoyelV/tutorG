@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Dashboard, School, Group, AccountCircle, ExitToApp, Menu } from '@mui/icons-material';
+import { authService } from '../../../infrastructure/api/authService';
 import { useAuth } from '../../../infrastructure/context/AuthContext';
 
 const Sidebar: React.FC = () => {
@@ -12,12 +13,10 @@ const Sidebar: React.FC = () => {
   const activeLinkClasses = "bg-orange-500";
 
   const handleLogout = async () => {
-    try {
-      logout();
-      navigate("/admin");
-    } catch (error) {
-      console.error("Logout failed", error);
-    }
+    // If the server cannot be reached, this browser still forgets the login.
+    await authService.logout('admin').catch(() => undefined);
+    logout();
+    navigate("/admin");
   };
 
   const toggleSidebar = () => {

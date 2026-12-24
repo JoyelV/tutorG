@@ -20,7 +20,7 @@ import { assets } from '../../../assets/assets_user/assets';
 import { Link } from 'react-router-dom';
 import { useTheme, useMediaQuery } from '@mui/material';
 import { useAuth } from '../../../infrastructure/context/AuthContext';
-import api from '../../../infrastructure/api/api';
+import { authService } from '../../../infrastructure/api/authService';
 
 const Navbar: React.FC = () => {
     const navigate = useNavigate();
@@ -42,12 +42,10 @@ const Navbar: React.FC = () => {
     };
 
     const handleLogout = async () => {
-        const response = await api.post('/user/logout', { withCredentials: true });
-        console.log('API Response:', response);
-        if (response.status === 200) {
-            logout();
-            navigate('/login');
-        }
+        // If the server cannot be reached, this browser still forgets the login.
+        await authService.logout('user').catch(() => undefined);
+        logout();
+        navigate('/login');
     };
 
     return (

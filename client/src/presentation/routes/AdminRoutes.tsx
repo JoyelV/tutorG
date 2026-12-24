@@ -7,9 +7,8 @@ import AdminLayout from '../components/admin/AdminLayout';
 const AdminLogin = lazy(() => import('../pages/admin/adminLogin'));
 const UsersPage = lazy(() => import('../components/admin/UsersPage'));
 const AdminProfile = lazy(() => import('../pages/admin/adminProfile'));
-const ForgotPassword = lazy(() => import('../components/admin/ForgotPassword'));
-const VerifyOtp = lazy(() => import('../pages/admin/VerifyOtp'));
-const PasswordReset = lazy(() => import('../pages/admin/PasswordReset').then(module => ({ default: module.PasswordReset })));
+const ForgotPassword = lazy(() => import('../components/common/ForgotPassword'));
+const PasswordReset = lazy(() => import('../components/common/PasswordReset'));
 const AddForm = lazy(() => import('../pages/admin/AddTutor'));
 const CategoryPage = lazy(() => import('../pages/admin/CategoryPage'));
 const CoursesList = lazy(() => import('../pages/admin/coursesList'));
@@ -31,9 +30,8 @@ const AdminRoutes = () => {
             <Routes>
                 {/* Public Admin Routes */}
                 <Route path="/" element={<AdminLogin />} />
-                <Route path="/forgot-password" element={<ForgotPassword />} />
-                <Route path="/verify-otp" element={<VerifyOtp />} />
-                <Route path="/reset-password" element={<PasswordReset />} />
+                <Route path="/forgot-password" element={<ForgotPassword role="admin" />} />
+                <Route path="/reset-password" element={<PasswordReset role="admin" />} />
 
                 {/* Protected Admin Routes with Layout */}
                 <Route element={<PrivateRoute element={<AdminLayout />} />}>

@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Avatar, Button, Grid, TextField, Box, Typography, IconButton, InputAdornment } from '@mui/material';
 import { Visibility, VisibilityOff } from '@mui/icons-material';
+import { errorMessage } from '../../../infrastructure/api/api';
 import { courseService } from '../../../infrastructure/api/courseService';
 import { ToastContainer, toast } from 'react-toastify';
 import { assets } from '../../../assets/assets_user/assets';
+import ChangeEmail from '../../components/common/ChangeEmail';
 
 const InstructorProfile = () => {
     const [image, setImage] = useState<string | null>(null);
@@ -202,7 +204,6 @@ const InstructorProfile = () => {
 
         const profileData = {
             username,
-            email,
             phone,
             address: {
                 line1: addressLine1,
@@ -245,7 +246,7 @@ const InstructorProfile = () => {
             toast.success('Password updated successfully!');
         } catch (error) {
             console.error('Error updating password:', error);
-            toast.error('Failed to update password');
+            toast.error(errorMessage(error, 'Failed to update password'));
         }
     };
 
@@ -309,7 +310,6 @@ const InstructorProfile = () => {
                                     InputProps={{
                                         readOnly: true,
                                     }}
-                                    onChange={(e) => setEmail(e.target.value)}
                                 />
                             </Grid>
                             <Grid item xs={12}>
@@ -453,6 +453,8 @@ const InstructorProfile = () => {
                     </form>
                 </Grid>
             </Grid>
+
+            <ChangeEmail role="instructor" />
 
             {/* Change Password Section */}
             <Box mt={6}>

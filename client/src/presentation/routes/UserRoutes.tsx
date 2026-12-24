@@ -11,9 +11,8 @@ const LandingPage = lazy(() => import('../pages/LandingPage'));
 const UserProfile = lazy(() => import('../pages/user/userProfile'));
 const ViewCoursesListing = lazy(() => import('../pages/user/ViewCoursesListing'));
 const DetailedCoursePage = lazy(() => import('../pages/user/DetailedCoursePage'));
-const ForgotPassword = lazy(() => import('../components/users/ForgotPassword'));
-const VerifyOtp = lazy(() => import('../pages/user/VerifyOtp'));
-const PasswordReset = lazy(() => import('../pages/user/PasswordReset').then(module => ({ default: module.PasswordReset })));
+const ForgotPassword = lazy(() => import('../components/common/ForgotPassword'));
+const PasswordReset = lazy(() => import('../components/common/PasswordReset'));
 const WishlistPage = lazy(() => import('../pages/user/WishlistPage'));
 const CartPage = lazy(() => import('../pages/user/CartPage'));
 const PaymentSuccessPage = lazy(() => import('../pages/user/PaymentSuccessPage'));
@@ -32,7 +31,7 @@ const PrivateRoute = ({ element }: { element: JSX.Element }) => {
 
 const UserRoutes = () => {
     const location = useLocation();
-    const hideNavFooter = ['/login', '/register', '/forgot-password', '/verify-otp', '/reset-password'].includes(location.pathname);
+    const hideNavFooter = ['/login', '/register', '/forgot-password', '/reset-password'].includes(location.pathname);
 
     return (
         <>
@@ -42,9 +41,8 @@ const UserRoutes = () => {
                     <Route path="/" element={<LandingPage />} />
                     <Route path="/login" element={<Login />} />
                     <Route path="/register" element={<Register />} />
-                    <Route path="/forgot-password" element={<ForgotPassword />} />
-                    <Route path="/verify-otp" element={<VerifyOtp />} />
-                    <Route path="/reset-password" element={<PasswordReset />} />
+                    <Route path="/forgot-password" element={<ForgotPassword role="user" />} />
+                    <Route path="/reset-password" element={<PasswordReset role="user" />} />
                     <Route
                         path="/user-profile"
                         element={<PrivateRoute element={<UserProfile />} />}

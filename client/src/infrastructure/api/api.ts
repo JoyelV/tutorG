@@ -5,16 +5,32 @@ const api = axios.create({
     withCredentials: true,
 });
 
-const refreshAccessToken = async () => {
-    try {
-        const response = await api.post('/refresh-token');
-        const { token } = response.data;
-        localStorage.setItem('token', token);
-        return token;
-    } catch (error) {
-        console.error('Failed to refresh token:', error);
-        throw error;
-    }
+/** What the server said, or `fallback` when it did not answer. */
+export const errorMessage = (error: any, fallback: string): string => error?.response?.data?.message || fallback;
+
+/**
+ * Requests made without a login. They carry no token, so that a 401 is an ordinary answer (for
+ * example to a wrong password) even if an old token is still stored.
+ */
+const WITHOUT_LOGIN = /\/(login|google-login|register|verify-registerotp|forgot-password|reset-password|refresh-token)$/;
+
+/** Each refresh token works once, so requests that fail together must share one refresh. */
+let refreshing: Promise<string> | null = null;
+const refreshAccessToken = (): Promise<string> => {
+    refreshing ??= api.post('/refresh-token')
+        .then(({ data }) => {
+            localStorage.setItem('token', data.token);
+            return data.token as string;
+        })
+        .finally(() => { refreshing = null; });
+    return refreshing;
+};
+
+const LOGIN_PAGES: Record<string, string> = { admin: '/admin', instructor: '/instructor' };
+const goToLogin = () => {
+    const page = LOGIN_PAGES[localStorage.getItem('role') ?? ''] ?? '/login';
+    localStorage.clear();
+    window.location.href = page;
 };
 
 api.interceptors.response.use(
@@ -27,25 +43,16 @@ api.interceptors.response.use(
     },
     async (error) => {
         const originalRequest = error.config;
-        if (error.response.status === 403) {
-            const message = error.response?.data?.message || "Forbidden";
-            localStorage.clear();
-            alert(message);
-            window.location.href = '/login';
-        }
-        // Refreshing must not trigger another refresh, or a visitor without a session loops forever.
-        const isRefresh = originalRequest.url === '/refresh-token';
-        if (error.response?.status === 401 && !originalRequest._retry && !isRefresh) {
+        if (error.response?.status === 401 && originalRequest.headers.Authorization && !originalRequest._retry) {
             originalRequest._retry = true;
             try {
-                const newToken = await refreshAccessToken();
-                api.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
-                originalRequest.headers['Authorization'] = `Bearer ${newToken}`;
-                return api(originalRequest);
+                await refreshAccessToken();
             } catch (refreshError) {
-                console.error('Token refresh failed:', refreshError);
-                window.location.href = '/login';
+                // Being offline, or a server error, does not mean that the login has ended.
+                if ([401, 403].includes((refreshError as any).response?.status)) goToLogin();
+                return Promise.reject(error);
             }
+            return api(originalRequest);
         }
         return Promise.reject(error);
     }
@@ -53,7 +60,7 @@ api.interceptors.response.use(
 
 api.interceptors.request.use((config) => {
     const token = localStorage.getItem('token');
-    if (token) {
+    if (token && !WITHOUT_LOGIN.test(config.url ?? '')) {
         config.headers['Authorization'] = `Bearer ${token}`;
     }
     return config;

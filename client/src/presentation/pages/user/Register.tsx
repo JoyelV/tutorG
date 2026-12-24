@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { GoogleLogin } from '@react-oauth/google';
 import { ToastContainer, toast } from 'react-toastify';
 import { assets } from '../../../assets/assets_user/assets';
+import { errorMessage } from '../../../infrastructure/api/api';
 import { authService } from '../../../infrastructure/api/authService';
 
 const Register: React.FC = () => {
@@ -13,6 +14,8 @@ const Register: React.FC = () => {
     const [confirmPassword, setConfirmPassword] = useState('');
     const [otp, setOtp] = useState('');
     const [otpSent, setOtpSent] = useState(false);
+    // Ties the emailed code to this browser.
+    const [registrationId, setRegistrationId] = useState('');
     const [resendTimer, setResendTimer] = useState(30);
     const [canResend, setCanResend] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -76,10 +79,11 @@ const Register: React.FC = () => {
             const response = await authService.register({ username, email, password });
 
             if (response.status === 200 || response.status === 201) {
+                setRegistrationId(response.data.registrationId);
                 setOtpSent(true);
                 setResendTimer(60);
                 setCanResend(false);
-                toast.success('OTP sent to your email! Please verify.');
+                toast.success('We have sent you an email. Please check your inbox.');
             }
         } catch (err: any) {
             const errorData = err.response?.data?.data || err.response?.data;
@@ -87,9 +91,6 @@ const Register: React.FC = () => {
                 switch (err.response.status) {
                     case 400:
                         toast.error(errorData?.message || 'Invalid input. Please check your details.');
-                        break;
-                    case 409:
-                        toast.error('Email already exists.');
                         break;
                     default:
                         toast.error(errorData?.message || 'Something went wrong. Please try again.');
@@ -105,13 +106,14 @@ const Register: React.FC = () => {
 
     const handleResendOtp = async () => {
         try {
-            await authService.resendOtp({ username, email, password });
-            setResendTimer(30);
+            const { data } = await authService.register({ username, email, password });
+            setRegistrationId(data.registrationId);
+            setOtp('');
+            setResendTimer(60);
             setCanResend(false);
-            toast.success('OTP resent to your email!');
+            toast.success('We have sent you another email. Only the newest code works.');
         } catch (err) {
-            toast.error('Failed to resend OTP. Please try again.');
-            console.error('Resend OTP failed:', err);
+            toast.error(errorMessage(err, 'The code could not be sent. Please try again.'));
         }
     };
 
@@ -124,12 +126,11 @@ const Register: React.FC = () => {
         }
 
         try {
-            await authService.verifyRegisterOTP({ email, otp });
+            await authService.verifyRegistration({ registrationId, otp: otp.trim() });
             toast.success('Registration successful! Redirecting to login.');
             navigate('/login');
         } catch (err) {
-            toast.error('Invalid OTP or OTP expired. Please try again.');
-            console.error('OTP verification failed:', err);
+            toast.error(errorMessage(err, 'The code could not be checked. Please try again.'));
         }
     };
 

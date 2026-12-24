@@ -1,91 +1,77 @@
 import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { toast } from 'react-toastify';
+import { errorMessage } from '../../../infrastructure/api/api';
+import { authService, Role } from '../../../infrastructure/api/authService';
+import { useLinkToken } from '../../../utils/linkToken';
+import AccountCard, { buttonClasses, inputClasses } from './AccountCard';
 
-const ResetPassword: React.FC = () => {
-  const [currentPassword, setCurrentPassword] = useState<string>('');
-  const [newPassword, setNewPassword] = useState<string>('');
-  const [confirmPassword, setConfirmPassword] = useState<string>('');
-  const [showCurrentPassword, setShowCurrentPassword] = useState<boolean>(false);
-  const [showNewPassword, setShowNewPassword] = useState<boolean>(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false);
+const PAGES: Record<Role, { login: string; forgot: string }> = {
+  user: { login: '/login', forgot: '/forgot-password' },
+  instructor: { login: '/instructor', forgot: '/instructor/forgot-password' },
+  admin: { login: '/admin', forgot: '/admin/forgot-password' },
+};
 
-  const togglePasswordVisibility = (setter: React.Dispatch<React.SetStateAction<boolean>>) => {
-    setter((prev) => !prev);
-  };
+const isStrongPassword = (password: string): boolean =>
+  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%?&#])[A-Za-z\d@$!%?&#]{8,20}$/.test(password);
 
-  const handleSubmit = (e: React.FormEvent) => {
+/** Opened from the link in the email. */
+const PasswordReset: React.FC<{ role: Role }> = ({ role }) => {
+  const token = useLinkToken();
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const navigate = useNavigate();
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log({ currentPassword, newPassword, confirmPassword });
+    if (newPassword !== confirmPassword) {
+      setError('Passwords do not match');
+      return;
+    }
+    if (!isStrongPassword(newPassword)) {
+      setError('Password must have 8 to 20 characters, one lowercase letter, one uppercase letter, one number, and one special character.');
+      return;
+    }
+    setError('');
+    setSaving(true);
+    try {
+      await authService.resetPassword(role, { token, newPassword });
+      toast.success('Your password was changed. Please log in.');
+      navigate(PAGES[role].login);
+    } catch (err) {
+      setError(errorMessage(err, 'The password could not be changed. Please try again.'));
+      setSaving(false);
+    }
   };
+
+  const newLink = <Link to={PAGES[role].forgot} className="text-blue-500 hover:underline">Ask for a new link</Link>;
+
+  if (!token) {
+    return (
+      <AccountCard title="Reset Your Password">
+        <p className="text-center text-gray-700">Open this page with the link from our email. {newLink}</p>
+      </AccountCard>
+    );
+  }
 
   return (
-    <div className="flex items-center justify-center min-h-screen bg-white">
-      <div className="w-full max-w-md p-8 space-y-6 bg-white rounded-lg shadow-lg">
-        <h2 className="text-2xl font-semibold text-center text-gray-800">Reset Password</h2>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="relative">
-            <label className="block text-gray-600">Current Password</label>
-            <input
-              type={showCurrentPassword ? 'text' : 'password'}
-              placeholder="Password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              className="w-full px-4 py-2 mt-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <button
-              type="button"
-              onClick={() => togglePasswordVisibility(setShowCurrentPassword)}
-              className="absolute right-3 top-9 text-gray-500 hover:text-gray-700 focus:outline-none"
-            >
-              👁️
-            </button>
-          </div>
-
-          <div className="relative">
-            <label className="block text-gray-600">New Password</label>
-            <input
-              type={showNewPassword ? 'text' : 'password'}
-              placeholder="Password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full px-4 py-2 mt-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <button
-              type="button"
-              onClick={() => togglePasswordVisibility(setShowNewPassword)}
-              className="absolute right-3 top-9 text-gray-500 hover:text-gray-700 focus:outline-none"
-            >
-              👁️
-            </button>
-          </div>
-
-          <div className="relative">
-            <label className="block text-gray-600">Confirm Password</label>
-            <input
-              type={showConfirmPassword ? 'text' : 'password'}
-              placeholder="Confirm new password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              className="w-full px-4 py-2 mt-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <button
-              type="button"
-              onClick={() => togglePasswordVisibility(setShowConfirmPassword)}
-              className="absolute right-3 top-9 text-gray-500 hover:text-gray-700 focus:outline-none"
-            >
-              👁️
-            </button>
-          </div>
-
-          <button
-            type="submit"
-            className="w-full px-4 py-2 mt-4 font-semibold text-white bg-orange-500 rounded-lg hover:bg-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-500"
-          >
-            Change Password
-          </button>
-        </form>
-      </div>
-    </div>
+    <AccountCard title="Reset Your Password">
+      <form onSubmit={handleSubmit} className="space-y-6">
+        <div>
+          <label htmlFor="newPassword" className="block text-gray-700 font-medium mb-2">New Password</label>
+          <input id="newPassword" type="password" autoComplete="new-password" required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className={inputClasses} />
+        </div>
+        <div>
+          <label htmlFor="confirmPassword" className="block text-gray-700 font-medium mb-2">Confirm New Password</label>
+          <input id="confirmPassword" type="password" autoComplete="new-password" required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className={inputClasses} />
+        </div>
+        <button type="submit" disabled={saving} className={buttonClasses}>{saving ? 'Saving…' : 'Reset Password'}</button>
+        {error && <p className="text-center text-red-500 font-semibold" role="alert">{error} {newLink}</p>}
+      </form>
+    </AccountCard>
   );
 };
 
-export default ResetPassword;
+export default PasswordReset;

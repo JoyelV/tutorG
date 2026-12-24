@@ -14,6 +14,7 @@ import { GoogleLogin } from '@react-oauth/google';
 import { useNavigate } from 'react-router-dom';
 import { ToastContainer, toast } from 'react-toastify';
 import { assets } from '../../../assets/assets_user/assets';
+import { errorMessage } from '../../../infrastructure/api/api';
 import { authService } from '../../../infrastructure/api/authService';
 import { useAuth } from '../../../infrastructure/context/AuthContext'
 
@@ -33,7 +34,7 @@ const Login: React.FC = () => {
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
         try {
-            const response = await authService.login({ email, password });
+            const response = await authService.login('user', { email, password });
             const data = response.data.data || response.data;
             const { token, user } = data;
 
@@ -50,8 +51,7 @@ const Login: React.FC = () => {
             });
             navigate('/', { replace: true });
         } catch (error) {
-            setError('Login failed. Please check your credentials and try again.');
-            toast.error('Login failed. Please check your credentials and try again.');
+            setError(errorMessage(error, 'Login failed. Please try again.'));
         }
     };
 
@@ -70,9 +70,7 @@ const Login: React.FC = () => {
             toast.success('Google Sign-In successful!');
             navigate('/');
         } catch (error) {
-            setError('Google Sign-In failed. Please check your credentials and try again.');
-            toast.error('Google Sign-In failed. Please check your credentials and try again.');
-            console.error('Google Sign-In failed:', error);
+            setError(errorMessage(error, 'Google Sign-In failed. Please try again.'));
         }
     };
 

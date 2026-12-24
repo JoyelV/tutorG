@@ -8,9 +8,8 @@ import InstructorLayout from '../components/instructor/InstructorLayout';
 const InstructorDashboard = lazy(() => import('../pages/instructor/InstructorDashboard'));
 const InstructorLogin = lazy(() => import('../pages/instructor/InstructorLogin'));
 const InstructorProfile = lazy(() => import('../pages/instructor/instructorProfile'));
-const ForgotPassword = lazy(() => import('../pages/instructor/ForgotPassword'));
-const VerifyOtp = lazy(() => import('../pages/instructor/VerifyOtp'));
-const PasswordReset = lazy(() => import('../pages/instructor/PasswordReset').then(module => ({ default: module.PasswordReset })));
+const ForgotPassword = lazy(() => import('../components/common/ForgotPassword'));
+const PasswordReset = lazy(() => import('../components/common/PasswordReset'));
 const CreateCourse = lazy(() => import('../pages/instructor/CreateCourse'));
 const MyCourses = lazy(() => import('../pages/instructor/MyCourses'));
 const CourseView = lazy(() => import('../pages/instructor/CourseView'));
@@ -35,9 +34,8 @@ const InstructorRoutes = () => {
             <Routes>
                 {/* Public Instructor Routes */}
                 <Route path="/" element={<InstructorLogin />} />
-                <Route path="/forgot-password" element={<ForgotPassword />} />
-                <Route path="/verify-otp" element={<VerifyOtp />} />
-                <Route path="/reset-password" element={<PasswordReset />} />
+                <Route path="/forgot-password" element={<ForgotPassword role="instructor" />} />
+                <Route path="/reset-password" element={<PasswordReset role="instructor" />} />
 
                 {/* Protected Instructor Routes with Layout */}
                 <Route element={<PrivateRoute element={<InstructorLayout />} />}>

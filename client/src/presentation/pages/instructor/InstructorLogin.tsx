@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { TextField, Button, Container, Typography, Paper, Box, Alert, Link, Grid } from '@mui/material';
+import { errorMessage } from '../../../infrastructure/api/api';
 import { authService } from '../../../infrastructure/api/authService';
 import { assets } from '../../../assets/assets_user/assets';
 import { useNavigate } from 'react-router-dom';
@@ -22,7 +23,7 @@ const InstructorLogin: React.FC = () => {
     const handleInstructorLogin = async (e: React.FormEvent) => {
         e.preventDefault();
         try {
-            const response = await authService.instructorLogin({ email, password });
+            const response = await authService.login('instructor', { email, password });
             const data = response.data.data || response.data;
             const { token, user } = data;
             if (user.role !== 'instructor') {
@@ -39,8 +40,7 @@ const InstructorLogin: React.FC = () => {
             });
             navigate('/instructor/instructor-dashboard');
         } catch (error) {
-            setError('Instructor login failed. Please check your credentials.');
-            toast.error('Login failed. Please check your credentials and try again.');
+            setError(errorMessage(error, 'Login failed. Please try again.'));
         }
     };
 

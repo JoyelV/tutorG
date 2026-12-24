@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Avatar, Button, Grid, TextField, Box, Typography, IconButton, InputAdornment } from '@mui/material';
 import { Visibility, VisibilityOff } from '@mui/icons-material';
+import { errorMessage } from '../../../infrastructure/api/api';
 import { adminService } from '../../../infrastructure/api/adminService';
 import { ToastContainer, toast } from 'react-toastify';
 import { assets } from '../../../assets/assets_user/assets';
+import ChangeEmail from '../../components/common/ChangeEmail';
 
 const AccountSettings = () => {
     const [image, setImage] = useState<string | null>(null);
@@ -159,7 +161,6 @@ const AccountSettings = () => {
 
         const profileData = {
             username,
-            email,
             phone,
             address: {
                 line1: addressLine1,
@@ -195,7 +196,7 @@ const AccountSettings = () => {
             toast.success('Password updated successfully!');
         } catch (error) {
             console.error('Error updating password:', error);
-            toast.error('Failed to update password');
+            toast.error(errorMessage(error, 'Failed to update password'));
         }
     };
 
@@ -256,9 +257,8 @@ const AccountSettings = () => {
                                         label="Email"
                                         variant="outlined"
                                         type="email"
-                                        placeholder="Enter your email"
                                         value={email}
-                                        onChange={(e) => setEmail(e.target.value)}
+                                        InputProps={{ readOnly: true }}
                                     />
                                 </Grid>
                                 <Grid item xs={12}>
@@ -332,6 +332,8 @@ const AccountSettings = () => {
                         </form>
                     </Grid>
                 </Grid>
+
+                <ChangeEmail role="admin" />
 
                 {/* Change Password Section */}
                 <Box mt={6}>

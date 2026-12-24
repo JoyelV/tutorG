@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { TextField, Button, Container, Typography, Paper, Box, Alert, Link, Grid } from '@mui/material';
+import { errorMessage } from '../../../infrastructure/api/api';
 import { authService } from '../../../infrastructure/api/authService';
 import { assets } from '../../../assets/assets_user/assets';
 import { useNavigate } from 'react-router-dom';
@@ -22,7 +23,7 @@ const AdminLogin: React.FC = () => {
     const handleAdminLogin = async (e: React.FormEvent) => {
         e.preventDefault();
         try {
-            const response = await authService.adminLogin({ email, password });
+            const response = await authService.login('admin', { email, password });
             const data = response.data.data || response.data;
             const { token, user } = data;
             if (user.role !== 'admin') {
@@ -39,8 +40,7 @@ const AdminLogin: React.FC = () => {
             });
             navigate('/admin/dashboard');
         } catch (error) {
-            setError('Admin login failed. Please check your credentials.');
-            toast.error('Login failed. Please check your credentials and try again.');
+            setError(errorMessage(error, 'Login failed. Please try again.'));
         }
     };
 

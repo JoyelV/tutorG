@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useCallback, ChangeEvent, FormEvent } from 'react';
 import { Avatar, Button, Grid, TextField, Box, Typography, IconButton } from '@mui/material';
 import { Visibility, VisibilityOff } from '@mui/icons-material';
+import { errorMessage } from '../../../infrastructure/api/api';
 import { userService } from '../../../infrastructure/api/userService';
 import { ToastContainer, toast } from 'react-toastify';
 import { assets } from '../../../assets/assets_user/assets';
+import ChangeEmail from './ChangeEmail';
 
 const AccountSettings: React.FC = () => {
   const [image, setImage] = useState<string | null>(null);
@@ -157,7 +159,6 @@ const AccountSettings: React.FC = () => {
 
     const profileData = {
       username,
-      email,
       phone,
       address: {
         line1: addressLine1,
@@ -191,7 +192,7 @@ const AccountSettings: React.FC = () => {
       toast.success('Password updated successfully!');
     } catch (error) {
       console.error('Error updating password:', error);
-      toast.error('Failed to update password');
+      toast.error(errorMessage(error, 'Failed to update password'));
     }
   };
 
@@ -238,7 +239,6 @@ const AccountSettings: React.FC = () => {
               label="Email"
               fullWidth
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
               type="email"
               required
               InputProps={{
@@ -296,6 +296,8 @@ const AccountSettings: React.FC = () => {
           </form>
         </Grid>
       </Grid>
+
+      <ChangeEmail role="user" />
 
       <Typography variant="h6" gutterBottom mt={4}>
         Change Password
