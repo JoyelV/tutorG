@@ -3,7 +3,7 @@ import { fetchUserProfile, uploadImage, editUserProfile, getMyMessages, getStats
 import { authController, changePassword, confirmEmailChange, googleSignIn, logout, register, requestEmailChange, verifyRegistration } from '../controllers/authController';
 import { getZegoToken } from '../controllers/videoCallController';
 import upload from '../config/multerConfig';
-import { downloadCertificate, getCompletionCertificate, getCourses, getCurriculum, getCourseWithFeedbacks, getIndividualCourseData, getIndividualCourses, getInstructorCourses, getNotifications, getPublicInstructorData, getRecentlyAddedCourses, getRelatedCourses, getStudentCourseSummary, updateCourseRating, updateProgress } from '../controllers/courseController';
+import { downloadCertificate, getCompletionCertificate, getCourses, getCurriculum, getCourseWithFeedbacks, getIndividualCourseData, getIndividualCourses, getInstructorCourses, getNotifications, getPublicInstructorData, getRecentlyAddedCourses, getRelatedCourses, getStudentCourseSummary, updateCourseRating, updateProgress, verifyCertificate } from '../controllers/courseController';
 import { addToCart, getCartItems, removeCartItem } from '../controllers/cartController';
 import { addToWishlist, getWishlistItems, removeWishlistItem } from '../controllers/wishlistController';
 import { stripePayment } from '../controllers/paymentController';
@@ -209,6 +209,23 @@ router.get('/courses-complete/:courseId', student, getCompletionCertificate);
  *               format: binary
  */
 router.get('/courses/download-certificate/:courseId', student, downloadCertificate);
+
+/**
+ * @swagger
+ * /api/user/certificates/verify/{certificateId}:
+ *   get:
+ *     summary: Publicly verify a completion certificate (no private data exposed)
+ *     tags: [Certificates]
+ *     parameters:
+ *       - in: path
+ *         name: certificateId
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: The certificate is valid }
+ *       404: { description: No such certificate, or it has been revoked }
+ */
+router.get('/certificates/verify/:certificateId', verifyCertificate);
 
 router.patch('/rating/:courseId', student, updateCourseRating);
 router.get('/feedbacks/:courseId', getCourseWithFeedbacks);

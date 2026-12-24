@@ -238,37 +238,74 @@ export class CourseService {
     return course;
   }
 
+  /**
+   * Issues (or re-returns) the completion certificate. Completion is decided here, on the server,
+   * from the course's real lessons — never from anything the client sends. The caller must have
+   * already checked the student's purchase access (assertEnrolled), which also fails once a
+   * chargeback is lost or the order is refunded. Issuance is idempotent, so this never mints a
+   * second certificate for the same student and course.
+   */
   async getCompletionCertificate(
     courseId: string,
     studentId: string
   ): Promise<{
+    certificateId: string;
     courseName: string;
     studentName: string;
+    instructorName: string;
     completionDate: string;
   }> {
-    const { course, studentProgress, student } =
-      await this.courseRepository.findCompletionCertificate(courseId, studentId);
-
+    const { course, student } = await this.courseRepository.findCompletionCertificate(courseId, studentId);
     if (!course) {
-      throw new Error('Course not found');
+      throw new AppError(404, 'Course not found');
     }
-    if (!studentProgress) {
-      throw new Error('Student progress not found');
-    }
-
-    if (!studentProgress.completionDate) {
-      studentProgress.completionDate = new Date();
-      await studentProgress.save();
+    if (!(await this.courseRepository.courseCompletion(courseId, studentId)).isCompleted) {
+      throw new AppError(403, 'You have not completed this course yet');
     }
 
-    const formattedCompletionDate = studentProgress.completionDate
-      ? new Date(studentProgress.completionDate).toLocaleDateString('en-GB')
-      : 'Not completed yet';
+    const instructor = await instructorRepository.findUserById(course.instructorId.toString());
+    const certificate = await this.courseRepository.issueCertificate({
+      courseId,
+      studentId,
+      studentName: student?.username || 'Anonymous',
+      courseName: course.title,
+      instructorName: instructor?.username || 'TutorG Instructor',
+    });
 
     return {
-      courseName: course.title,
-      studentName: student?.username || 'Anonymous',
-      completionDate: formattedCompletionDate,
+      certificateId: certificate.certificateId,
+      courseName: certificate.courseName,
+      studentName: certificate.studentName,
+      instructorName: certificate.instructorName,
+      completionDate: new Date(certificate.issuedAt).toLocaleDateString('en-GB'),
+    };
+  }
+
+  /**
+   * Public certificate check. Returns only what a certificate already shows in public (the name,
+   * course, instructor and date) — never an email or any other private detail. A certificate whose
+   * purchase is no longer valid (refunded, or a lost chargeback) reads as revoked.
+   */
+  async verifyCertificate(certificateId: unknown): Promise<{
+    valid: boolean;
+    status?: 'valid' | 'revoked';
+    certificateId?: string;
+    studentName?: string;
+    courseName?: string;
+    instructorName?: string;
+    issuedAt?: Date;
+  }> {
+    const cert = typeof certificateId === 'string' ? await this.courseRepository.findCertificate(certificateId) : null;
+    if (!cert) return { valid: false };
+    const stillValid = await this.courseRepository.isEnrolled(String(cert.courseId), String(cert.studentId));
+    return {
+      valid: stillValid,
+      status: stillValid ? 'valid' : 'revoked',
+      certificateId: cert.certificateId,
+      studentName: cert.studentName,
+      courseName: cert.courseName,
+      instructorName: cert.instructorName,
+      issuedAt: cert.issuedAt,
     };
   }
 
@@ -521,8 +558,15 @@ export class CourseService {
       throw new Error('Course not found');
     }
 
-    if (videoSource === course.trailer) {
+    if (videoSource && videoSource === course.trailer) {
       return { message: 'Trailer viewed successfully' };
+    }
+
+    // Only a real, current lesson of THIS course may count towards completion. This rejects
+    // fabricated ids, ids of a deleted lesson, and lessons belonging to another course, so
+    // completion (and therefore a certificate) can never be reached with made-up progress.
+    if (!mongoose.isValidObjectId(completedLesson) || !(await this.courseRepository.lessonBelongsToCourse(completedLesson, courseId))) {
+      throw new AppError(400, 'That lesson is not part of this course');
     }
 
     const progress = await this.courseRepository.updateProgress(

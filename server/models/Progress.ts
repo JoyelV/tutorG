@@ -18,5 +18,9 @@ const ProgressSchema = new Schema<IProgress>({
   progressPercentage: { type: Number, default: 0 },
 });
 
+// One progress document per student per course, so concurrent completion requests converge on a
+// single row (with $addToSet) instead of racing to create duplicates.
+ProgressSchema.index({ courseId: 1, studentId: 1 }, { unique: true });
+
 const Progress = mongoose.model<IProgress>('Progress', ProgressSchema);
 export default Progress;

@@ -168,19 +168,29 @@ export const downloadCertificate = asyncHandler(async (
   const studentId = req.userId!;
 
   await courseService.assertEnrolled(courseId, studentId);
-  const certificateData = await courseService.getCompletionCertificate(
-    courseId,
-    studentId
-  );
-
-  // We need the instructor name too for the certificate layout
-  const course = await courseService.getIndividualCourse(courseId);
-  const instructor = await instructorRepository.findUserById(course.instructorId.toString());
+  // getCompletionCertificate re-checks completion on the server and issues (or re-reads) the
+  // persisted certificate, so the PDF is only ever produced for a genuinely completed course and
+  // always carries the same certificate id. The instructor name comes from the snapshot taken at
+  // issuance, not a live lookup.
+  const { certificateId, courseName, studentName, instructorName, completionDate } =
+    await courseService.getCompletionCertificate(courseId, studentId);
 
   await certificateService.generateCertificate(res, {
-    ...certificateData,
-    instructorName: instructor?.username || 'TutorG Instructor'
+    studentName,
+    courseName,
+    completionDate,
+    instructorName,
+    certificateId,
   });
+});
+
+/** Public: anyone with a certificate id can confirm it, seeing no email or other private data. */
+export const verifyCertificate = asyncHandler(async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const result = await courseService.verifyCertificate(req.params.certificateId);
+  res.status(result.valid ? 200 : 404).json(new ApiResponse(result.valid ? 200 : 404, result));
 });
 
 export const getIndividualCourseData = asyncHandler(async (

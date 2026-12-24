@@ -48,6 +48,9 @@ const PUBLIC = new Set([
   'GET /api/user/courses', 'GET /api/user/related/:courseId', 'GET /api/user/courses/recent', 'GET /api/user/categories',
   'GET /api/user/courses/:courseId', 'GET /api/user/view-lessons/:courseId', 'GET /api/user/feedbacks/:courseId',
   'GET /api/user/instructorData/:instructorId',
+  // Certificate verification is public by design: anyone (e.g. an employer) can confirm a
+  // certificate from its id, and the response exposes no email or other private data.
+  'GET /api/user/certificates/verify/:certificateId',
 ]);
 const isProtected = (endpoint: Endpoint) => !PUBLIC.has(key(endpoint));
 

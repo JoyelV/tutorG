@@ -10,6 +10,8 @@ import { INotification } from '../models/Notification';
 import Feedback from '../models/Feedback';
 import { NOT_DISPUTED, ORDER, PAID } from '../models/Orders';
 import { IUser } from '../entities/IUser';
+import Certificate, { ICertificate, newCertificateId } from '../models/Certificate';
+import { isDuplicateKey } from '../utils/transaction';
 
 // Local helper type for lean() results (plain JS objects)
 type Lean<T> = T & Record<string, any>;
@@ -345,39 +347,83 @@ export class CourseRepository {
     return (await Lessons.findByIdAndUpdate(lessonId, lessonData, { new: true }).lean().exec()) as unknown as Lean<LessonDocument> | null;
   }
 
+  /** True only if the id is a real, current lesson of exactly this course. */
+  async lessonBelongsToCourse(lessonId: string, courseId: string): Promise<boolean> {
+    return (await Lessons.exists({ _id: lessonId, courseId })) !== null;
+  }
+
+  /**
+   * Completion computed from the course's CURRENT lessons, so that only real lessons count and a
+   * deleted lesson is no longer required. Progress entries that are not (or no longer) lessons of
+   * the course are ignored, never inflating the total.
+   */
+  async courseCompletion(courseId: string, studentId: string): Promise<{ total: number; completed: number; isCompleted: boolean }> {
+    const lessons = await Lessons.find({ courseId }).select('_id').lean().exec();
+    const courseLessonIds = lessons.map((lesson) => String(lesson._id));
+    const progress = await CourseProgress.findOne({ courseId, studentId }).lean().exec();
+    const done = new Set(((progress?.completedLessons as Types.ObjectId[] | undefined) ?? []).map((id) => String(id)));
+    const completed = courseLessonIds.filter((id) => done.has(id)).length;
+    const total = courseLessonIds.length;
+    return { total, completed, isCompleted: total > 0 && completed === total };
+  }
+
+  /**
+   * Records one completed lesson and recomputes completion, server-side. The caller has already
+   * checked the lesson belongs to the course. Atomic and idempotent: one row per (course,
+   * student) via the unique index, `$addToSet` so a repeat is a no-op, and the completion stamp is
+   * written once by the first request to finish the course.
+   */
   async updateProgress(
     courseId: string,
     studentId: string,
     completedLesson: string
   ): Promise<{ isCompleted: boolean; progressPercentage: number }> {
-    let progress = await CourseProgress.findOne({ courseId, studentId }).exec();
-    if (!progress) {
-      progress = new CourseProgress({
-        courseId,
-        studentId,
-        completedLessons: [],
-      });
-    }
-
     const lessonId = new Types.ObjectId(completedLesson);
-    if (!progress.completedLessons.some((id) => id.toString() === lessonId.toString())) {
-      progress.completedLessons.push(lessonId);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await CourseProgress.updateOne({ courseId, studentId }, { $addToSet: { completedLessons: lessonId } }, { upsert: true });
+        break;
+      } catch (error) {
+        // Two concurrent first-time requests can both try to insert the row; the loser retries
+        // against the row the winner created.
+        if (isDuplicateKey(error) && attempt < 3) continue;
+        throw error;
+      }
     }
 
-    const lessons = await Lessons.find({ courseId }).lean().exec() as unknown as Lean<LessonDocument>[];
-    const totalLessons = lessons.length;
-    const completedLessons = progress.completedLessons.length;
-    const progressPercentage = totalLessons > 0 ? (completedLessons / totalLessons) * 100 : 0;
+    const { total, completed, isCompleted } = await this.courseCompletion(courseId, studentId);
+    const progressPercentage = total > 0 ? (completed / total) * 100 : 0;
 
-    if (completedLessons === totalLessons && !progress.completionDate) {
-      progress.completionDate = new Date();
+    if (isCompleted) {
+      // First writer sets the stamp; a later or concurrent one leaves it unchanged.
+      await CourseProgress.updateOne(
+        { courseId, studentId, completionDate: { $exists: false } },
+        { $set: { completionDate: new Date(), isCompleted: true, progressPercentage: 100 } },
+      );
+    } else {
+      await CourseProgress.updateOne({ courseId, studentId }, { $set: { isCompleted: false, progressPercentage } });
     }
+    return { isCompleted, progressPercentage };
+  }
 
-    await progress.save();
-    return {
-      isCompleted: !!progress.completionDate,
-      progressPercentage,
-    };
+  /** Issues the certificate once; a repeat returns the same one (unique on course+student). */
+  async issueCertificate(data: {
+    courseId: string; studentId: string; studentName: string; courseName: string; instructorName: string;
+  }): Promise<ICertificate> {
+    const key = { courseId: data.courseId, studentId: data.studentId };
+    const existing = await Certificate.findOne(key).lean().exec();
+    if (existing) return existing as unknown as ICertificate;
+    try {
+      const created = await Certificate.create({ ...key, certificateId: newCertificateId(), studentName: data.studentName, courseName: data.courseName, instructorName: data.instructorName });
+      return created.toObject() as unknown as ICertificate;
+    } catch (error) {
+      if (isDuplicateKey(error)) return (await Certificate.findOne(key).lean().exec()) as unknown as ICertificate;
+      throw error;
+    }
+  }
+
+  async findCertificate(certificateId: string): Promise<ICertificate | null> {
+    return (await Certificate.findOne({ certificateId }).lean().exec()) as unknown as ICertificate | null;
   }
 
   async findEnrolledCoursesCount(instructorId: string): Promise<number> {

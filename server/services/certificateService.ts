@@ -15,9 +15,10 @@ export class CertificateService {
             courseName: string;
             completionDate: string;
             instructorName?: string;
+            certificateId?: string;
         }
     ): Promise<void> {
-        const { studentName, courseName, completionDate, instructorName = 'TutorG Instructor' } = data;
+        const { studentName, courseName, completionDate, instructorName = 'TutorG Instructor', certificateId } = data;
 
         const doc = new PDFDocument({
             layout: 'landscape',
@@ -110,11 +111,20 @@ export class CertificateService {
                 .fillColor('#1a1a1a')
                 .text(instructorName, 550, bottomY + 20);
 
-            // 7. Footer / Branding
+            // 7. Certificate id, so the document can be checked against the public record.
+            if (certificateId) {
+                doc
+                    .font('Helvetica')
+                    .fontSize(11)
+                    .fillColor('#666666')
+                    .text(`Certificate ID: ${certificateId}`, 0, doc.page.height - 70, { align: 'center' });
+            }
+
+            // 8. Footer / Branding
             doc
                 .fontSize(10)
                 .fillColor('#95a5a6')
-                .text('Verified by TutorG Learning Platform', 0, doc.page.height - 50, { align: 'center' });
+                .text('Verify at /api/user/certificates/verify/<id> — TutorG Learning Platform', 0, doc.page.height - 50, { align: 'center' });
 
             doc.end();
             logger.info(`Certificate generated for: ${studentName}`);
