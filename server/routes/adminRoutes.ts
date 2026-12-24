@@ -12,7 +12,7 @@ import {
 }
   from '../controllers/adminController';
 import { authController, changePassword, confirmEmailChange, logout, requestEmailChange } from '../controllers/authController';
-import upload from '../config/multerConfig';
+import { uploadSingleImage } from '../config/multerConfig';
 import { toggleUserStatus } from '../controllers/userController';
 import { addTutors, toggleTutorStatus } from '../controllers/instructorController';
 import { deleteCategory, getCategoriesPagination, saveCategory, updateCategory } from '../controllers/categoryController';
@@ -45,14 +45,14 @@ router.put('/profile', validate(updateAdminProfileSchema), editUserProfile);
 router.put('/profile/password', validate(updatePasswordSchema), changePassword);
 router.post('/profile/email', validate(changeEmailSchema), requestEmailChange);
 router.post('/profile/email/confirm', validate(confirmEmailSchema), confirmEmailChange);
-router.put('/profile/image', upload.single('image'), uploadImage);
+router.put('/profile/image', uploadSingleImage('image'), uploadImage);
 
 //Student,QA & Tutor Management
 router.get('/users', getAllUsers);
 router.get('/instructors', getAllInstructors);
 router.patch('/users/:userId', toggleUserStatus);
 router.patch('/instructors/:tutorId', toggleTutorStatus);
-router.post('/add-tutor', upload.single('image'), addTutors);
+router.post('/add-tutor', uploadSingleImage('image'), addTutors);
 
 //Category Management
 router.get('/categories', getCategoriesPagination);

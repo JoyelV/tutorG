@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { fetchUserProfile, uploadImage, editUserProfile, getMyMessages, getStatsCounts } from '../controllers/userController';
 import { authController, changePassword, confirmEmailChange, googleSignIn, logout, register, requestEmailChange, verifyRegistration } from '../controllers/authController';
 import { getZegoToken } from '../controllers/videoCallController';
-import upload from '../config/multerConfig';
+import { uploadSingleImage } from '../config/multerConfig';
 import { downloadCertificate, getCompletionCertificate, getCourses, getCurriculum, getCourseWithFeedbacks, getIndividualCourseData, getIndividualCourses, getInstructorCourses, getNotifications, getPublicInstructorData, getRecentlyAddedCourses, getRelatedCourses, getStudentCourseSummary, updateCourseRating, updateProgress, verifyCertificate } from '../controllers/courseController';
 import { addToCart, getCartItems, removeCartItem } from '../controllers/cartController';
 import { addToWishlist, getWishlistItems, removeWishlistItem } from '../controllers/wishlistController';
@@ -144,7 +144,7 @@ router.put('/profile', student, validate(updateProfileSchema), editUserProfile);
 router.put('/profile/password', student, validate(updatePasswordSchema), changePassword);
 router.post('/profile/email', student, validate(changeEmailSchema), requestEmailChange);
 router.post('/profile/email/confirm', student, validate(confirmEmailSchema), confirmEmailChange);
-router.put('/profile/image', student, upload.single('image'), uploadImage);
+router.put('/profile/image', student, uploadSingleImage('image'), uploadImage);
 router.get('/my-tutors', student, getMyTutors);
 
 //Home page

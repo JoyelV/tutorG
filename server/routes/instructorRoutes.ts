@@ -7,7 +7,7 @@ import {
 }
     from '../controllers/instructorController';
 import { authController, changePassword, confirmEmailChange, logout, requestEmailChange } from '../controllers/authController';
-import upload from '../config/multerConfig';
+import { uploadSingleImage } from '../config/multerConfig';
 import { addLesson, createCourse, deleteCourse, deleteLesson, editCourse, getEnrolledMyCourses, getMyCourses, getMyStudents, getMyTutorCourses, getViewChapter, getViewChapters, getViewCourses, updateChapter } from '../controllers/courseController';
 import { createSimulatedPayout, getEarningDetails, getEarningHistory, getMyEarnings } from '../controllers/earningsController';
 import { getMyMessages, getStudentsByInstructor, getStudentsChat } from '../controllers/userController';
@@ -51,7 +51,7 @@ router.put('/profile', validate(updateInstructorProfileSchema), editUserProfile)
 router.put('/profile/password', validate(updatePasswordSchema), changePassword);
 router.post('/profile/email', validate(changeEmailSchema), requestEmailChange);
 router.post('/profile/email/confirm', validate(confirmEmailSchema), confirmEmailChange);
-router.put('/profile/image', upload.single('image'), uploadImage);
+router.put('/profile/image', uploadSingleImage('image'), uploadImage);
 
 //CHAT MANANGEMENT
 router.get('/messages', getMyMessages);
