@@ -14,7 +14,8 @@ import {
 }
     from '../controllers/instructorController';
 import upload from '../config/multerConfig';
-import { addLesson, createCourse, deleteCourse, deleteLesson, editCourse, getEarningDetails, getEnrolledMyCourses, getMyCourses, getMyEarnings, getMyStudents, getMyTutorCourses, getViewChapter, getViewChapters, getViewCourses, getWithdrawalHistory, updateChapter } from '../controllers/courseController';
+import { addLesson, createCourse, deleteCourse, deleteLesson, editCourse, getEnrolledMyCourses, getMyCourses, getMyStudents, getMyTutorCourses, getViewChapter, getViewChapters, getViewCourses, updateChapter } from '../controllers/courseController';
+import { createSimulatedPayout, getEarningDetails, getEarningHistory, getMyEarnings } from '../controllers/earningsController';
 import { getMyMessages, getStudentsByInstructor, getStudentsChat } from '../controllers/userController';
 import { requireRole, verifyToken } from '../utils/VerifyToken';
 import { getCategories } from '../controllers/categoryController';
@@ -24,6 +25,7 @@ import { requireCourseOwner, requireLessonOwner } from '../middlewares/requireOw
 import { validate } from '../middlewares/validate';
 import { addLessonSchema, createCourseSchema, updateCourseSchema } from '../validations/courseSchema';
 import { loginSchema, otpSchema, resetPasswordSchema } from '../validations/authSchema';
+import { simulatedPayoutSchema } from '../validations/payoutSchema';
 import { updateInstructorProfileSchema, updatePasswordSchema } from '../validations/userSchema';
 
 const router = Router();
@@ -102,7 +104,7 @@ router.get('/stats/earnings-total', getMyEarnings);
  * @swagger
  * /api/instructor/earnings/details:
  *   get:
- *     summary: Get detailed earning breakdown
+ *     summary: Gross and net earnings, refunds, simulated payouts and available balance, in paise
  *     tags: [Instructor]
  *     security:
  *       - bearerAuth: []
@@ -112,13 +114,36 @@ router.get('/stats/earnings-total', getMyEarnings);
  */
 router.get('/earnings/details', getEarningDetails);
 
-router.get('/withdrawals', getWithdrawalHistory);
+router.get('/earnings/history', getEarningHistory);
+
+/**
+ * @swagger
+ * /api/instructor/payouts/simulated:
+ *   post:
+ *     summary: Record a simulated payout. It lowers the available balance; no money is sent.
+ *     tags: [Instructor]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties: { amount: { type: string, example: "150.00" }, requestId: { type: string, format: uuid } }
+ *     responses:
+ *       201:
+ *         description: Simulated payout recorded
+ *       409:
+ *         description: The amount is more than the available balance
+ */
+router.post('/payouts/simulated', validate(simulatedPayoutSchema), createSimulatedPayout);
 
 /**
  * @swagger
  * /api/instructor/create-checkout-session:
  *   post:
- *     summary: Withdraw earnings (temporarily disabled)
+ *     summary: Real bank payout (not supported)
  *     tags: [Instructor]
  *     security:
  *       - bearerAuth: []
@@ -131,7 +156,7 @@ router.get('/withdrawals', getWithdrawalHistory);
  *             properties: { amount: { type: number } }
  *     responses:
  *       503:
- *         description: Withdrawals are temporarily unavailable
+ *         description: Real payouts are not supported
  */
 router.post('/create-checkout-session', getStripePayment);
 

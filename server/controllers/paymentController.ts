@@ -3,6 +3,7 @@ import Stripe from "stripe";
 import { stripe } from "../config/stripe";
 import { startCheckout } from "../services/checkoutService";
 import { completeCheckout, expireCheckout } from "../services/fulfilmentService";
+import { recordRefund } from "../services/refundService";
 import { logger } from '../utils/logger';
 import { asyncHandler } from "../utils/asyncHandler";
 import { AppError } from "../utils/AppError";
@@ -56,6 +57,8 @@ export const handleStripeWebhook = asyncHandler(async (req: Request, res: Respon
 
   if (event.type === "checkout.session.expired") {
     await expireCheckout(event.data.object);
+  } else if (event.type === "refund.created" || event.type === "refund.updated" || event.type === "refund.failed") {
+    await recordRefund(event.data.object);
   } else if (event.type === "checkout.session.completed") {
     const session = event.data.object;
     const flowType = session.metadata?.type;

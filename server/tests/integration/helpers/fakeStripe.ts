@@ -34,6 +34,10 @@ export const fakeStripe = () => {
   }) as any);
   vi.spyOn(api, 'retrieve').mockImplementation((async (id: string) => ({ ...sessions.get(id) })) as any);
 
+  vi.spyOn(api, 'list').mockImplementation((async ({ payment_intent }: any) => ({
+    data: [...sessions.values()].filter((session) => session.payment_intent === payment_intent),
+  })) as any);
+
   return {
     sessions, create, expire,
     open: () => [...sessions.values()].filter((session) => session.status === 'open'),
@@ -50,6 +54,10 @@ export const fakeStripe = () => {
 
 export const event = (session: any, type = 'checkout.session.completed') =>
   ({ id: `evt_${randomUUID()}`, object: 'event', type, data: { object: { ...session } } });
+
+/** What Stripe sends when a payment, or part of it, is refunded. */
+export const refundEvent = (paymentIntent: string, amount: number, refund: object = {}, type = 'refund.created') =>
+  event({ id: `re_${randomUUID()}`, object: 'refund', amount, payment_intent: paymentIntent, status: 'succeeded', metadata: {}, created: Math.ceil(Date.now() / 1000), ...refund }, type);
 
 /** Delivers an event as Stripe does: signed, over HTTP. */
 export const deliver = (body: object) => send(JSON.stringify(body));

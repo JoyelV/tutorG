@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import Orders from '../models/Orders';
+import SimulatedPayout from '../models/SimulatedPayout';
 import StripeEvent from '../models/StripeEvent';
 
 /**
@@ -12,5 +13,5 @@ export const connectDatabase = async (uri: string): Promise<void> => {
   if (!server.setName && server.msg !== 'isdbgrid') {
     throw new Error('MongoDB must run as a replica set, because payments use transactions');
   }
-  await Promise.all([Orders.init(), StripeEvent.init()]);
+  await Promise.all([Orders.init(), StripeEvent.init(), SimulatedPayout.init()]);
 };

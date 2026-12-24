@@ -48,5 +48,5 @@ it.each([
 ] as const)('%s %s %s looks only at paid orders', async (who, method, path) => {
   await request(app)[method](path).set(as[who]()).send(method === 'get' ? undefined : { courseId: COURSE, rating: 5 });
   expect(filters.length).toBeGreaterThan(0);
-  for (const filter of filters) expect(filter?.status).toEqual({ $nin: ['pending', 'failed', 'expired', 'duplicate'] });
+  for (const filter of filters) expect(filter?.status).toEqual({ $nin: ['pending', 'failed', 'expired', 'duplicate', 'refunded'] });
 });

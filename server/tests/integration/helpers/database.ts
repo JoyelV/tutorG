@@ -50,6 +50,9 @@ export const newStudent = async () => {
   return { _id, auth: bearer(_id, 'user') };
 };
 
+/** Someone who logs in as this instructor. */
+export const asTutor = (id: string) => bearer(id, 'instructor');
+
 export const addToCart = (user: string, course: string) => CartModel.create({ user, course: [course] } as any);
 
 /** Writes an order directly, for states the application itself does not produce. */

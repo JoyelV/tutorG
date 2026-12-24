@@ -191,11 +191,11 @@ export const getTopTutors = asyncHandler(async (req: Request, res: Response): Pr
 });
 
 /**
- * Withdrawals are disabled. The previous version opened a Stripe Checkout session, which
- * charged the instructor's card instead of paying them.
+ * TutorG cannot send money to a bank account. The previous version opened a Stripe Checkout
+ * session here, which charged the instructor's card instead of paying them.
  */
 export const getStripePayment = asyncHandler(async (_req: AuthenticatedRequest, _res: Response): Promise<void> => {
-  throw new AppError(503, 'Withdrawals are temporarily unavailable');
+  throw new AppError(503, 'Real payouts are not supported');
 });
 
 const rateInstructorService = new RateInstructorService();

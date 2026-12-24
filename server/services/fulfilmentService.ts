@@ -3,16 +3,14 @@ import Stripe from 'stripe';
 import { CURRENCY } from '../config/stripe';
 import CartModel from '../models/Cart';
 import Course from '../models/Course';
-import Instructor from '../models/Instructor';
-import Orders, { ORDER, PAID, UNPAID } from '../models/Orders';
+import Orders, { DUPLICATE, ORDER, PAID, UNPAID } from '../models/Orders';
 import StripeEvent from '../models/StripeEvent';
 import { AppError } from '../utils/AppError';
 import { logger } from '../utils/logger';
-import { shareOfPaise, sumPaise, toPaise, toRupees } from '../utils/money';
+import { sumPaise, toPaise } from '../utils/money';
 import { socketService } from '../utils/socketService';
 import { inTransaction } from '../utils/transaction';
-
-const INSTRUCTOR_SHARE_PERCENT = 20;
+import { adjustBalance, orderShare } from './ledger';
 
 type Payment = { sessionId: string; paymentIntentId?: string };
 type Outcome = { order: ORDER; courseTitle?: string };
@@ -36,37 +34,30 @@ const verifyPayment = (session: Stripe.Checkout.Session, orders: ORDER[]): void 
   if (!settled) refuse(session, 'payment not received');
 };
 
-/**
- * Rounds inside the database, in the same atomic update: the balance is stored in rupees, and
- * repeated decimal additions would otherwise drift by fractions of a paise.
- */
-const creditInstructor = async (order: ORDER, tx: ClientSession): Promise<boolean> => {
-  const share = toRupees(shareOfPaise(toPaise(order.amount), INSTRUCTOR_SHARE_PERCENT));
-  const { matchedCount } = await Instructor.updateOne(
-    { _id: order.tutorId },
-    [{ $set: { currentBalance: { $round: [{ $add: [{ $ifNull: ['$currentBalance', 0] }, share] }, 2] } } }],
-    { session: tx },
-  );
-  return matchedCount === 1;
+/** Makes a paid order the student's purchase of the course, and credits the instructor. */
+export const grantCourse = async (order: ORDER, payment: Partial<Payment>, tx: ClientSession): Promise<string> => {
+  const { _id, studentId, courseId } = order;
+  const cannotFulfil = (reason: string) =>
+    new AppError(409, `Paid order ${_id} (payment ${payment.paymentIntentId ?? order.paymentIntentId}) cannot be fulfilled: ${reason}`);
+  const instructorSharePaise = orderShare(order);
+
+  await Orders.updateOne({ _id }, { ...payment, status: 'completed', holdsCourse: true, instructorSharePaise }, { session: tx });
+  const course = await Course.findByIdAndUpdate(courseId, { $addToSet: { students: studentId } }, { session: tx });
+  if (!course) throw cannotFulfil('its course no longer exists');
+  await CartModel.deleteOne({ user: studentId, course: courseId }, { session: tx });
+  if (!(await adjustBalance(order.tutorId, instructorSharePaise, tx))) throw cannotFulfil('its instructor no longer exists');
+  return course.title;
 };
 
 const fulfilOrder = async (order: ORDER, payment: Payment, tx: ClientSession): Promise<Outcome> => {
   const { _id, studentId, courseId } = order;
-  const cannotFulfil = (reason: string) =>
-    new AppError(409, `Paid order ${_id} (payment ${payment.paymentIntentId}) cannot be fulfilled: ${reason}`);
 
   // Checkout prevents this. If it still happens, the student has paid twice for one course.
   if (await Orders.exists({ _id: { $ne: _id }, studentId, courseId, ...PAID }).session(tx)) {
-    await Orders.updateOne({ _id }, { ...payment, status: 'duplicate', holdsCourse: false }, { session: tx });
+    await Orders.updateOne({ _id }, { ...payment, status: DUPLICATE, holdsCourse: false }, { session: tx });
     return { order };
   }
-
-  await Orders.updateOne({ _id }, { ...payment, status: 'completed', holdsCourse: true }, { session: tx });
-  const course = await Course.findByIdAndUpdate(courseId, { $addToSet: { students: studentId } }, { session: tx });
-  if (!course) throw cannotFulfil('its course no longer exists');
-  await CartModel.deleteOne({ user: studentId, course: courseId }, { session: tx });
-  if (!(await creditInstructor(order, tx))) throw cannotFulfil('its instructor no longer exists');
-  return { order, courseTitle: course.title };
+  return { order, courseTitle: await grantCourse(order, payment, tx) };
 };
 
 /**

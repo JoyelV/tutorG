@@ -4,13 +4,19 @@ import mongoose, { Schema, Document, Model, model } from 'mongoose';
 export const UNPAID = ['pending', 'failed', 'expired'];
 
 /** Paid, but the student already owned the course. It must be refunded, and is not a purchase. */
-const DUPLICATE = 'duplicate';
+export const DUPLICATE = 'duplicate';
+
+/** Paid, and returned in full. The student no longer has the course. */
+export const REFUNDED = 'refunded';
 
 /**
  * Add this to every query that treats an order as a purchase: an order now exists before it is
  * paid. It lists the other states because older paid orders say `success`, or have no status.
  */
-export const PAID = { status: { $nin: [...UNPAID, DUPLICATE] } };
+export const PAID = { status: { $nin: [...UNPAID, DUPLICATE, REFUNDED] } };
+
+/** Every purchase that ever earned something, including those refunded since. */
+export const SOLD = { status: { $nin: [...UNPAID, DUPLICATE] } };
 
 export interface ORDER extends Document {
   studentId: mongoose.Schema.Types.ObjectId;
@@ -26,6 +32,9 @@ export interface ORDER extends Document {
   /** True while the order is open or completed: no other order may then sell this course to this student. */
   holdsCourse?: boolean;
   amount: number;
+  /** The instructor's part of `amount`, as agreed when it was paid. Older orders lack it. */
+  instructorSharePaise?: number;
+  refunds?: { refundId: string; amountPaise: number; date: Date }[];
   metadata: any;
   createdAt: Date;
   updatedAt: Date;
@@ -53,7 +62,7 @@ const orderSchema = new Schema<ORDER>({
   },
   status: {
     type: String,
-    enum: [...UNPAID, 'completed', 'success', DUPLICATE],
+    enum: [...UNPAID, 'completed', 'success', DUPLICATE, REFUNDED],
     default: 'pending',
   },
   paymentMethod: {
@@ -66,6 +75,11 @@ const orderSchema = new Schema<ORDER>({
   sessionId: { type: String },
   paymentIntentId: { type: String },
   holdsCourse: { type: Boolean },
+  instructorSharePaise: { type: Number, validate: Number.isInteger },
+  refunds: {
+    type: [{ _id: false, refundId: String, amountPaise: Number, date: Date }],
+    default: undefined,
+  },
   metadata: {
     type: Schema.Types.Mixed,
     required: false,
