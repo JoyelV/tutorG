@@ -1,39 +1,33 @@
 import { Response } from 'express';
-import { asyncHandler } from '../utils/asyncHandler';
+import { assertMayJoin } from '../services/callService';
 import { ApiResponse } from '../utils/ApiResponse';
-import { generateZegoToken } from '../utils/zegoToken';
 import { AppError } from '../utils/AppError';
+import { asyncHandler } from '../utils/asyncHandler';
 import { AuthenticatedRequest } from '../utils/VerifyToken';
+import { generateZegoToken } from '../utils/zegoToken';
 
+const TOKEN_LASTS = 60 * 60; // seconds
+
+/** The browser gets a token for one person and one room. The server secret that signs it stays here. */
 export const getZegoToken = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     const { roomId } = req.query;
-    const userId = req.userId!;
-
     if (typeof roomId !== 'string' || !roomId) {
         throw new AppError(400, 'roomId is required');
     }
-    // A room is named after the two people in it (see conversationRoom).
-    if (!roomId.split('-').includes(userId)) {
-        throw new AppError(403, 'You are not part of this call');
-    }
+    const me = req.account!;
+    await assertMayJoin(me, roomId);
 
     const appId = Number(process.env.ZEGO_APP_ID);
     const serverSecret = process.env.ZEGO_SERVER_SECRET;
-
     if (!appId || !serverSecret) {
-        throw new AppError(500, 'ZegoCloud configuration missing on server');
+        throw new AppError(503, 'Video calls are not available');
     }
 
     const payload = JSON.stringify({
         room_id: roomId,
-        privilege: {
-            1: 1, // login
-            2: 1  // publish
-        }
+        privilege: { 1: 1, 2: 1 }, // 1: join the room, 2: publish audio and video
+        stream_id_list: null,
     });
-
-    // Token valid for 1 hour
-    const token = generateZegoToken(appId, userId, serverSecret, 3600, payload);
-
-    res.status(200).json(new ApiResponse(200, { token }, 'Token generated successfully'));
+    const token = generateZegoToken(appId, me.id, serverSecret, TOKEN_LASTS, payload);
+    res.status(200).json(new ApiResponse(200, { token, appId, userId: me.id, username: me.username }, 'Token generated successfully'));
 });
