@@ -5,8 +5,9 @@ import CartModel from '../../../models/Cart';
 import Course from '../../../models/Course';
 import Instructor from '../../../models/Instructor';
 import Orders from '../../../models/Orders';
+import Session from '../../../models/Session';
 import User from '../../../models/User';
-import { bearer } from '../../helpers/accounts';
+import { bearer, sessionOf } from '../../helpers/accounts';
 
 export const newId = () => randomBytes(12).toString('hex');
 
@@ -32,6 +33,7 @@ export const newTutor = async (currentBalance = 0) => {
     _id, username: `tutor-${_id}`, email: `${_id}@example.test`, password: 'x', currentBalance,
     website: link, facebook: link, twitter: link, linkedin: link, instagram: link, github: link,
   } as any);
+  await Session.create(sessionOf(_id, 'instructor'));
   return _id;
 };
 
@@ -47,11 +49,12 @@ export const newCourse = async (instructorId: string, courseFee = 500) => {
 export const newStudent = async () => {
   const _id = newId();
   await User.create({ _id, username: `student-${_id}`, email: `${_id}@example.test`, password: 'x' } as any);
-  return { _id, auth: bearer(_id, 'user') };
+  await Session.create(sessionOf(_id, 'user'));
+  return { _id, auth: bearer(_id) };
 };
 
 /** Someone who logs in as this instructor. */
-export const asTutor = (id: string) => bearer(id, 'instructor');
+export const asTutor = (id: string) => bearer(id);
 
 export const addToCart = (user: string, course: string) => CartModel.create({ user, course: [course] } as any);
 

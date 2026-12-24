@@ -9,3 +9,6 @@ Object.assign(process.env, testEnv);
 vi.mock('../utils/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
+
+// No test may send a real email. helpers/outbox.ts reads what would have been sent.
+vi.mock('nodemailer', async () => ({ default: { createTransport: (await import('./helpers/outbox')).createTransport } }));

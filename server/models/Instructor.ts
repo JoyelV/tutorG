@@ -4,7 +4,8 @@ import { hidePassword } from '../utils/hidePassword';
 
 const instructorSchema = new Schema<IInstructor>({
     username: { type: String, required: true },
-    email: { type: String, required: true, unique: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    loginCount: { type: Number, select: false }, // see openSession
     password: { type: String, required: true },
     role: { type: String, default: 'instructor' },
     phone: { type: String },

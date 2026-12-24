@@ -8,7 +8,7 @@ import userRoutes from './routes/userRoutes';
 import adminRoutes from './routes/adminRoutes';
 import instructorRoutes from './routes/instructorRoutes';
 import { handleStripeWebhook } from './controllers/paymentController';
-import { refreshAccessToken } from './utils/VerifyToken';
+import { refreshAccessToken } from './controllers/authController';
 import { generalRateLimiter } from './middlewares/rateLimiter';
 import { rejectMongoOperators } from './middlewares/rejectMongoOperators';
 import { errorHandler } from './middlewares/errorHandler';
@@ -19,6 +19,7 @@ import { swaggerSpec } from './config/swagger';
  * listening socket), so that tests exercise the real middleware order.
  */
 const app = express();
+app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 0));
 
 // Must stay above express.json(): Stripe signs the exact bytes it sends, and a parsed body
 // can no longer be verified. It is also above the rate limiter, whose per-IP budget could

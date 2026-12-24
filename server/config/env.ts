@@ -8,8 +8,8 @@ const envSchema = z.object({
     PORT: z.string().transform(Number),
     // Not `.url()`, which refuses the address of a replica set: it lists several hosts.
     MONGO_URI: z.string().regex(/^mongodb(\+srv)?:\/\/.+/),
-    JWT_SECRET: z.string().min(1),
-    JWT_REFRESH_SECRET: z.string().min(1),
+    // Whoever can guess it can log in as anyone.
+    JWT_SECRET: z.string().min(32),
     CLIENT_URL: z.string().url().default('http://localhost:3000'),
     NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
     CLOUDINARY_CLOUD_NAME: z.string().min(1),
@@ -19,6 +19,11 @@ const envSchema = z.object({
     STRIPE_WEBHOOK_SECRET: z.string().regex(/^whsec_.+/),
     EMAIL_USER: z.string().email(),
     EMAIL_PASS: z.string().min(1),
+    // How many proxies stand in front of the server. Too few and all visitors share one login limit;
+    // too many and a visitor can invent the address that is limited.
+    TRUST_PROXY_HOPS: z.string().regex(/^\d$/).default('0').transform(Number),
+    ZEGO_APP_ID: z.string().regex(/^\d*$/).optional(),
+    ZEGO_SERVER_SECRET: z.union([z.literal(''), z.string().length(32)]).optional(),
 });
 
 export const validateEnv = () => {

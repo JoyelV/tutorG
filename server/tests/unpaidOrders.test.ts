@@ -9,7 +9,7 @@ import { as, ids, mockAccounts, query } from './helpers/accounts';
 
 vi.mock('../middlewares/rateLimiter', () => {
   const pass = (_req: any, _res: any, next: any) => next();
-  return { generalRateLimiter: pass, authRateLimiter: pass };
+  return { generalRateLimiter: pass, limitByIp: () => pass, clientIp: () => '127.0.0.1' };
 });
 
 const COURSE = '1'.repeat(24);

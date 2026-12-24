@@ -1,10 +1,10 @@
-import jwt from 'jsonwebtoken';
 import { NextFunction, Request, Response } from 'express';
-import { accountFromAccessToken, accountFromRefreshToken, Role } from '../services/accountService';
+import { Account, accountFromAccessToken, Role } from '../services/accountService';
 import { AppError } from './AppError';
 import { asyncHandler } from './asyncHandler';
 
 export interface AuthenticatedRequest extends Request {
+  account?: Account;
   userId?: string;
   role?: Role;
   file?: Express.Multer.File;
@@ -14,11 +14,12 @@ const bearerToken = (req: Request): string | undefined => req.headers.authorizat
 
 const authenticate = async (req: AuthenticatedRequest, token: string): Promise<void> => {
   const account = await accountFromAccessToken(token);
+  req.account = account;
   req.userId = account.id;
   req.role = account.role;
 };
 
-/** Requires a login. `req.userId` and `req.role` are the only trustworthy identity in a request. */
+/** Requires a login. `req.account`, `req.userId` and `req.role` are the only trustworthy identity in a request. */
 export const verifyToken = asyncHandler(async (req: AuthenticatedRequest, _res: Response, next: NextFunction): Promise<void> => {
   const token = bearerToken(req);
   if (!token) throw new AppError(401, 'Authentication is required');
@@ -45,23 +46,3 @@ export const identifyCaller = asyncHandler(async (req: AuthenticatedRequest, _re
   }
   next();
 });
-
-export const refreshAccessToken = async (req: Request, res: Response): Promise<void> => {
-  const refreshToken = req.cookies?.refreshToken;
-
-  if (!refreshToken) {
-    res.status(401).json({ message: 'Refresh token is required' });
-    return;
-  }
-
-  try {
-    const { id, role } = await accountFromRefreshToken(refreshToken);
-    res.status(200).json({ token: jwt.sign({ id, role }, process.env.JWT_SECRET!, { expiresIn: '15m' }) });
-  } catch (error) {
-    if (!(error instanceof AppError)) {
-      res.status(500).json({ message: 'Unable to refresh the session' });
-      return;
-    }
-    res.status(403).json({ message: 'Invalid or expired refresh token' });
-  }
-};

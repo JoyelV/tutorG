@@ -15,7 +15,7 @@ import { as, ids, mockAccounts, query } from './helpers/accounts';
 
 vi.mock('../middlewares/rateLimiter', () => {
   const pass = (_req: any, _res: any, next: any) => next();
-  return { generalRateLimiter: pass, authRateLimiter: pass };
+  return { generalRateLimiter: pass, limitByIp: () => pass, clientIp: () => '127.0.0.1' };
 });
 
 // Whether a course may be deleted is tested in tests/integration.
@@ -207,22 +207,10 @@ it('only lets people who bought from an instructor rate them', async () => {
   expect(save).not.toHaveBeenCalled();
 });
 
-describe('notifications and calls', () => {
+describe('notifications', () => {
   it('returns only the caller\'s notifications', async () => {
     const find = vi.spyOn(Notification, 'find').mockReturnValue(query([]));
     expect((await request(app).get('/api/user/notifications').set(as.tutor())).status).toBe(200);
     expect(find).toHaveBeenCalledWith({ tutorId: ids.tutor });
-  });
-
-  it('issues a call token only for a room the caller belongs to', async () => {
-    vi.stubEnv('ZEGO_APP_ID', '1');
-    vi.stubEnv('ZEGO_SERVER_SECRET', 'x'.repeat(32));
-    const token = (roomId: string, headers: Record<string, string>) =>
-      request(app).get(`/api/user/video-call/token?userId=${ids.student}&roomId=${roomId}`).set(headers);
-    const room = [ids.student, ids.tutor].sort().join('-');
-    expect((await token(room, as.student())).status).toBe(200);
-    expect((await token(room, as.tutor())).status).toBe(200);
-    expect((await token(room, as.otherStudent())).status).toBe(403);
-    vi.unstubAllEnvs();
   });
 });

@@ -41,6 +41,20 @@ describe('validateEnv', () => {
     expect(() => validateEnv()).toThrow('exit 1');
   });
 
+  it.each([['JWT_SECRET', 'short'], ['TRUST_PROXY_HOPS', 'true'], ['ZEGO_SERVER_SECRET', 'not-32-characters']])(
+    'stops startup when %s is %j', (name, value) => {
+      process.env[name] = value;
+      expect(() => validateEnv()).toThrow('exit 1');
+      delete process.env[name];
+    });
+
+  it('starts without the optional video call settings', () => {
+    Object.assign(process.env, { ZEGO_APP_ID: '', ZEGO_SERVER_SECRET: '' });
+    expect(validateEnv().TRUST_PROXY_HOPS).toBe(0);
+    delete process.env.ZEGO_APP_ID;
+    delete process.env.ZEGO_SERVER_SECRET;
+  });
+
   it('never logs the rejected value', () => {
     process.env.STRIPE_WEBHOOK_SECRET = 'sk_test_pasted_the_wrong_value';
     expect(() => validateEnv()).toThrow('exit 1');

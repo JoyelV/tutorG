@@ -1,10 +1,6 @@
-import { Request, Response, NextFunction } from 'express';
-import { sendOTPEmail } from '../utils/emailService';
-import { generateOTP } from '../utils/otpGenerator';
-import { loginService, resetPasswordService, toggleTutorStatusService } from '../services/instructorService';
-import { otpService } from '../services/otpService';
-import { otpRepository } from '../repositories/otpRepository';
-import { updateUserProfile, updatePassword, uploadUserImage, getUserProfileService, logoutService, addTutorService, getTopTutorsService, getInstructorByIdService, getUserByEmail } from '../services/instructorService';
+import { Request, Response } from 'express';
+import { updateUserProfile, uploadUserImage, getUserProfileService, addTutorService, getTopTutorsService, getInstructorByIdService, toggleTutorStatusService } from '../services/instructorService';
+import { endAllSessions } from '../services/sessionService';
 import { AuthenticatedRequest } from '../utils/VerifyToken';
 import { OrderService } from '../services/orderService';
 import { RateInstructorService } from '../services/rateInstructorService';
@@ -13,97 +9,6 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { AppError } from '../utils/AppError';
 import { ApiResponse } from '../utils/ApiResponse';
 import { logger } from '../utils/logger';
-import { socketService } from '../utils/socketService';
-
-/**
- * Resend OTP to the student email for registration.
- */
-export const resendOtp = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { username, email, password } = req.body;
-
-  if (!email) {
-    throw new AppError(400, 'Email is required');
-  }
-
-  const emailLowerCase = email.toLowerCase();
-  const otp = generateOTP();
-  otpRepository.saveOtp(emailLowerCase, { otp, username, password, createdAt: new Date() });
-  await sendOTPEmail(emailLowerCase, otp);
-
-  res.status(200).json(
-    new ApiResponse(200, null, 'OTP resend to your email. Please verify.')
-  );
-});
-
-export const login = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { email, password } = req.body;
-  if (!email || !password) {
-    throw new AppError(400, 'Email and password are required');
-  }
-
-  const emailLowerCase = email.toLowerCase();
-  const { token, refreshToken, user } = await loginService(emailLowerCase, password);
-
-  res.cookie('refreshToken', refreshToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-  });
-
-  res.status(200).json(
-    new ApiResponse(200, {
-      token,
-      user: {
-        id: user._id,
-        username: user.username,
-        role: user.role,
-      }
-    }, 'Login successful')
-  );
-});
-
-export const logout = asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const userId = req.userId;
-  if (!userId) {
-    throw new AppError(400, 'User ID missing');
-  }
-  await logoutService(userId);
-  res.status(200).json(new ApiResponse(200, null, 'Logout successful'));
-});
-
-export const sendOtp = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { email } = req.body;
-  if (!email) {
-    throw new AppError(400, 'Email is required');
-  }
-  const emailLowerCase = email.toLowerCase();
-  const user = await getUserByEmail(emailLowerCase);
-  if (!user) {
-    throw new AppError(404, 'Email address not found in the system');
-  }
-  await otpService.generateAndSendOtp(emailLowerCase);
-  res.status(200).json(new ApiResponse(200, null, 'OTP sent to email'));
-});
-
-export const verifyPasswordOtp = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { email, otp } = req.body;
-  if (!email || !otp) {
-    throw new AppError(400, 'Email and OTP are required');
-  }
-  const emailLowerCase = email.toLowerCase();
-  const token = otpService.verifyOtpAndGenerateToken(emailLowerCase, otp);
-  res.status(200).json(new ApiResponse(200, { token }, 'OTP verified successfully'));
-});
-
-export const resetPassword = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { token, newPassword } = req.body;
-  if (!token || !newPassword) {
-    throw new AppError(400, 'Token and new password are required');
-  }
-  const message = await resetPasswordService(token, newPassword);
-  res.status(200).json(new ApiResponse(200, null, message));
-});
 
 export const fetchUserProfile = asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const userId = req.userId;
@@ -126,18 +31,6 @@ export const editUserProfile = asyncHandler(async (req: AuthenticatedRequest, re
 
   const updatedUser = await updateUserProfile(userId, updates);
   res.status(200).json(new ApiResponse(200, updatedUser, 'User profile updated successfully'));
-});
-
-export const editPassword = asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const userId = req.userId;
-  const { currentPassword, newPassword } = req.body;
-
-  if (!userId) {
-    throw new AppError(400, 'User ID is missing');
-  }
-
-  await updatePassword(userId, currentPassword, newPassword);
-  res.status(200).json(new ApiResponse(200, null, 'Password updated successfully'));
 });
 
 export const uploadImage = asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<void> => {
@@ -165,7 +58,7 @@ export const toggleTutorStatus = asyncHandler(async (req: Request, res: Response
   }
 
   const updatedUser = await toggleTutorStatusService(tutorId, isBlocked);
-  if (isBlocked) socketService.disconnectAccount(tutorId);
+  if (isBlocked) await endAllSessions(tutorId);
   res.status(200).json(new ApiResponse(200, updatedUser, 'Tutor status updated successfully'));
 });
 

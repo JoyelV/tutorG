@@ -1,12 +1,7 @@
 import { Router } from 'express';
 import {
-  login,
-  sendOtp,
-  resetPassword,
-  verifyPasswordOtp,
   fetchUserProfile,
   editUserProfile,
-  editPassword,
   uploadImage,
   getAllUsers,
   getAllInstructors,
@@ -16,6 +11,7 @@ import {
   getTopCourses,
 }
   from '../controllers/adminController';
+import { authController, changePassword, confirmEmailChange, logout, requestEmailChange } from '../controllers/authController';
 import upload from '../config/multerConfig';
 import { toggleUserStatus } from '../controllers/userController';
 import { addTutors, toggleTutorStatus } from '../controllers/instructorController';
@@ -24,25 +20,31 @@ import { courseStatus, getCourseDatas, getInstructorData, getViewCourses, publis
 import { addReview, getReviews } from '../controllers/reviewController';
 import { requireRole, verifyToken } from '../utils/VerifyToken';
 import { validate } from '../middlewares/validate';
-import { updateAdminProfileSchema } from '../validations/userSchema';
+import { limitByIp } from '../middlewares/rateLimiter';
+import { HOUR, MINUTE } from '../services/attemptLimiter';
+import { forgotPasswordSchema, loginSchema, resetPasswordSchema } from '../validations/authSchema';
+import { changeEmailSchema, confirmEmailSchema, updateAdminProfileSchema, updatePasswordSchema } from '../validations/userSchema';
 import { OrderController } from "../controllers/orderController";
 
 const router = Router();
+const auth = authController('admin');
 const orderController = new OrderController();
 
 // AUTHENTICATION
-router.post('/login', login);
-router.post('/send-otp', sendOtp);
-router.post('/verify-otp', verifyPasswordOtp);
-router.post('/reset-password', resetPassword);
+router.post('/login', validate(loginSchema), auth.login);
+router.post('/forgot-password', limitByIp('mail', 20, HOUR), validate(forgotPasswordSchema), auth.forgotPassword);
+router.post('/reset-password', limitByIp('reset-password', 20, 15 * MINUTE), validate(resetPasswordSchema), auth.resetPassword);
 
 // Everything below is for admins only, including routes added later.
 router.use(verifyToken, requireRole('admin'));
+router.post('/logout', logout);
 
 //PROFILE MANAGEMENT
 router.get('/profile', fetchUserProfile);
 router.put('/profile', validate(updateAdminProfileSchema), editUserProfile);
-router.put('/profile/password', editPassword);
+router.put('/profile/password', validate(updatePasswordSchema), changePassword);
+router.post('/profile/email', validate(changeEmailSchema), requestEmailChange);
+router.post('/profile/email/confirm', validate(confirmEmailSchema), confirmEmailChange);
 router.put('/profile/image', upload.single('image'), uploadImage);
 
 //Student,QA & Tutor Management

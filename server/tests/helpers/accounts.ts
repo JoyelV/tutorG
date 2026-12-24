@@ -3,7 +3,9 @@ import mongoose from 'mongoose';
 import { vi } from 'vitest';
 import Admin from '../../models/Admin';
 import Instructor from '../../models/Instructor';
+import Session from '../../models/Session';
 import User from '../../models/User';
+import { sha256 } from '../../utils/secrets';
 import { testEnv } from './testEnv';
 
 // There is no database in these tests. A query nobody mocked must fail at once rather
@@ -21,6 +23,12 @@ export const ids = {
 export const PASSWORD_HASH = '$2b$10$synthetic.hash.for.tests.only';
 
 export type Role = 'user' | 'instructor' | 'admin';
+
+/** Every test account has one session, whose id follows from the account's id. */
+export const sessionOf = (id: string, role: Role) => ({
+  _id: `session-${id}`, accountId: new mongoose.Types.ObjectId(id), role, refreshHash: sha256('refresh-secret'),
+  expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+});
 
 /** Real documents, so that schema-level serialisation is exercised too. */
 export const mockAccounts = () => {
@@ -48,20 +56,34 @@ export const mockAccounts = () => {
   vi.spyOn(Instructor, 'findById').mockImplementation(findIn(instructors) as any);
   vi.spyOn(Admin, 'findById').mockImplementation(findIn(admins) as any);
 
+  const roleOf = (id: string): Role | undefined =>
+    (users.has(id) ? 'user' : instructors.has(id) ? 'instructor' : admins.has(id) ? 'admin' : undefined);
+  const findSession = (sessionId: string) => {
+    const id = sessionId.replace('session-', '');
+    const role = roleOf(id);
+    return role ? sessionOf(id, role) : null;
+  };
+  vi.spyOn(Session, 'findById').mockImplementation(((sessionId: string) => Promise.resolve(findSession(sessionId))) as any);
+  vi.spyOn(Session, 'findOne').mockImplementation((({ _id, $or }: any) => {
+    const session = findSession(_id);
+    return Promise.resolve(session?.refreshHash === $or[0].refreshHash ? session : null);
+  }) as any);
+
   return { users, instructors, admins };
 };
 
-export const accessToken = (id: string, role?: string) => jwt.sign({ id, role }, testEnv.JWT_SECRET, { expiresIn: '15m' });
-export const refreshToken = (id: string, role?: string) => jwt.sign({ id, role }, testEnv.JWT_REFRESH_SECRET, { expiresIn: '7d' });
+export const accessToken = (id: string) =>
+  jwt.sign({ sid: `session-${id}` }, testEnv.JWT_SECRET, { expiresIn: '15m' });
+export const refreshToken = (id: string) => `session-${id}.refresh-secret`;
 
-export const bearer = (id: string, role?: string) => ({ Authorization: `Bearer ${accessToken(id, role)}` });
+export const bearer = (id: string) => ({ Authorization: `Bearer ${accessToken(id)}` });
 
 export const as = {
-  student: () => bearer(ids.student, 'user'),
-  otherStudent: () => bearer(ids.otherStudent, 'user'),
-  tutor: () => bearer(ids.tutor, 'instructor'),
-  otherTutor: () => bearer(ids.otherTutor, 'instructor'),
-  admin: () => bearer(ids.admin, 'admin'),
+  student: () => bearer(ids.student),
+  otherStudent: () => bearer(ids.otherStudent),
+  tutor: () => bearer(ids.tutor),
+  otherTutor: () => bearer(ids.otherTutor),
+  admin: () => bearer(ids.admin),
 };
 
 /** Stands in for a chainable Mongoose query that resolves to `value`. */

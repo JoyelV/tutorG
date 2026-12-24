@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import jwt from 'jsonwebtoken';
 import { v2 as cloudinary } from 'cloudinary';
 import { PassThrough } from 'stream';
 import request from 'supertest';
@@ -6,13 +7,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import app from '../app';
 import adminRoutes from '../routes/adminRoutes';
 import instructorRoutes from '../routes/instructorRoutes';
+import Session from '../models/Session';
 import userRoutes from '../routes/userRoutes';
-import { as, bearer, ids, mockAccounts } from './helpers/accounts';
+import { testEnv } from './helpers/testEnv';
+import { as, bearer, ids, mockAccounts, sessionOf } from './helpers/accounts';
 
 // Hundreds of requests from one address would otherwise be answered with 429.
 vi.mock('../middlewares/rateLimiter', () => {
   const pass = (_req: any, _res: any, next: any) => next();
-  return { generalRateLimiter: pass, authRateLimiter: pass };
+  return { generalRateLimiter: pass, limitByIp: () => pass, clientIp: () => '127.0.0.1' };
 });
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
@@ -35,11 +38,11 @@ const user = endpoints(userRoutes, '/api/user');
 
 /** Anything not listed here must refuse anonymous callers. Adding to this list is a security decision. */
 const PUBLIC = new Set([
-  'POST /api/admin/login', 'POST /api/admin/send-otp', 'POST /api/admin/verify-otp', 'POST /api/admin/reset-password',
-  'POST /api/instructor/login', 'POST /api/instructor/send-otp', 'POST /api/instructor/resend-otp',
-  'POST /api/instructor/verify-otp', 'POST /api/instructor/reset-password', 'GET /api/instructor/categories',
+  'POST /api/admin/login', 'POST /api/admin/forgot-password', 'POST /api/admin/reset-password',
+  'POST /api/instructor/login', 'POST /api/instructor/forgot-password', 'POST /api/instructor/reset-password',
+  'GET /api/instructor/categories',
   'POST /api/user/register', 'POST /api/user/verify-registerotp', 'POST /api/user/login', 'POST /api/user/google-login',
-  'POST /api/user/send-otp', 'POST /api/user/resend-otp', 'POST /api/user/verify-otp', 'POST /api/user/reset-password',
+  'POST /api/user/forgot-password', 'POST /api/user/reset-password',
   'GET /api/user/top-tutors', 'GET /api/user/stats', 'GET /api/user/instructors/:instructorId',
   'GET /api/user/course-instructors/:instructorId', 'GET /api/user/instructor-feedback/:instructorId',
   'GET /api/user/courses', 'GET /api/user/related/:courseId', 'GET /api/user/courses/recent', 'GET /api/user/categories',
@@ -93,18 +96,35 @@ describe('role checks', () => {
   });
 });
 
-describe('the token role is checked against the database', () => {
-  it('refuses a student whose token claims to be an admin', async () => {
-    const res = await request(app).get('/api/admin/profile').set(bearer(ids.student, 'admin'));
-    expect(res.status).toBe(401);
+describe('the session in the database says who is calling', () => {
+  const signed = (claims: object, secret = testEnv.JWT_SECRET, algorithm: jwt.Algorithm = 'HS256') =>
+    ({ Authorization: `Bearer ${jwt.sign(claims, secret, { algorithm, expiresIn: '15m' })}` });
+  const session = `session-${ids.student}`;
+  const profile = (headers: Record<string, string>, role = 'user') => request(app).get(`/api/${role}/profile`).set(headers);
+
+  it('ignores a role or an id inside the token', async () => {
+    expect((await profile(signed({ sid: session, id: ids.admin, role: 'admin' }), 'admin')).status).toBe(403);
   });
 
-  it.each([undefined, 'superuser', 'constructor'])('refuses a token with role %s', async (role) => {
-    expect((await request(app).get('/api/user/profile').set(bearer(ids.student, role))).status).toBe(401);
+  it('refuses tokens from before sessions existed, and other tokens without one', async () => {
+    for (const claims of [{ id: ids.student, role: 'user' }, { email: 'student@example.test' }, { sid: { $ne: null } }, { sid: 'unknown' }]) {
+      expect((await profile(signed(claims))).status).toBe(401);
+    }
+  });
+
+  it('refuses a token signed with another secret or algorithm, or with none', async () => {
+    expect((await profile(signed({ sid: session }, 'another-secret'))).status).toBe(401);
+    expect((await profile(signed({ sid: session }, testEnv.JWT_SECRET, 'HS512'))).status).toBe(401);
+    expect((await profile(signed({ sid: session }, '', 'none'))).status).toBe(401);
+  });
+
+  it('refuses a session that has expired but is not yet deleted', async () => {
+    vi.spyOn(Session, 'findById').mockResolvedValue({ ...sessionOf(ids.student, 'user'), expiresAt: new Date(Date.now() - 1) } as any);
+    expect((await profile(as.student())).status).toBe(401);
   });
 
   it('refuses a deleted account whose token is still valid', async () => {
-    expect((await request(app).get('/api/user/profile').set(bearer('9'.repeat(24), 'user'))).status).toBe(401);
+    expect((await request(app).get('/api/user/profile').set(bearer('9'.repeat(24)))).status).toBe(401);
   });
 
   it('refuses a blocked account whose token is still valid', async () => {

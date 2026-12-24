@@ -8,12 +8,13 @@ import Feedback from '../models/Feedback';
 import Instructor from '../models/Instructor';
 import Orders from '../models/Orders';
 import Quiz from '../models/Quiz';
+import Session from '../models/Session';
 import User from '../models/User';
 import { as, ids, mockAccounts, PASSWORD_HASH, query } from './helpers/accounts';
 
 vi.mock('../middlewares/rateLimiter', () => {
   const pass = (_req: any, _res: any, next: any) => next();
-  return { generalRateLimiter: pass, authRateLimiter: pass };
+  return { generalRateLimiter: pass, limitByIp: () => pass, clientIp: () => '127.0.0.1' };
 });
 
 const COURSE = '1'.repeat(24);
@@ -43,6 +44,7 @@ describe('password hashes never leave the server', () => {
   });
 
   it('profile updates and account status changes', async () => {
+    vi.spyOn(Session, 'deleteMany').mockResolvedValue({} as any);
     mockUpdates(User, accounts.users);
     mockUpdates(Instructor, accounts.instructors);
     mockUpdates(Admin, accounts.admins);
@@ -100,7 +102,7 @@ it('a student receives quiz questions without the answers', async () => {
 
 describe('protected fields cannot be written by their owner', () => {
   const attack = {
-    username: 'renamed', role: 'admin', isBlocked: false, password: 'attacker', currentBalance: 1e6, earnings: 1e6,
+    username: 'renamed', email: 'attacker@example.test', role: 'admin', isBlocked: false, password: 'attacker', currentBalance: 1e6, earnings: 1e6,
     totalWithdrawals: 0, transactions: [], averageRating: 5, numberOfRatings: 999, _id: ids.admin, onlineStatus: true,
   };
 
@@ -126,7 +128,7 @@ describe('protected fields cannot be written by their owner', () => {
   it('keeps every field the instructor profile page sends', async () => {
     const update = mockUpdates(Instructor, accounts.instructors);
     const form = {
-      username: 'renamed', email: 'tutor@example.test', phone: '9876543210', address: { line1: 'a', line2: 'b' },
+      username: 'renamed', phone: '9876543210', address: { line1: 'a', line2: 'b' },
       about: 'About', website: 'https://w.test', facebook: 'f', twitter: 't', linkedin: 'l', instagram: 'i', github: 'g',
       gender: 'female', dob: '1990-01-01', image: 'https://img.test/a.png',
     };

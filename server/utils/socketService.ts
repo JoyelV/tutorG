@@ -4,10 +4,13 @@ import { logger } from './logger';
 import { conversationRoom } from './conversation';
 import Message from '../models/Message';
 import { Account, accountFromAccessToken, accountFromRefreshToken } from '../services/accountService';
+import { mayCall } from '../services/callService';
 import { conversationSchema, messageReadSchema, sendMessageSchema, startCallSchema } from '../validations/socketSchema';
 
 /** Every connection of one account. Only the server puts a socket in it. */
 const personalRoom = (accountId: string) => `notifications-${accountId}`;
+/** Every connection of one login. */
+const sessionRoom = (sessionId: string) => `session-${sessionId}`;
 
 /**
  * Pages that already hold an access token send it. The chat pages send only the httpOnly login
@@ -50,7 +53,7 @@ class SocketService {
 
     private setupEventHandlers(io: Server, socket: Socket): void {
         const me: Account = socket.data.account;
-        socket.join(personalRoom(me.id));
+        socket.join([personalRoom(me.id), sessionRoom(me.sessionId)]);
         logger.info(`Socket connected: ${socket.id}`);
         socket.on('disconnect', () => logger.info('Socket disconnected'));
 
@@ -81,7 +84,11 @@ class SocketService {
             await socket.join(conversationRoom(me.id, receiver));
         });
 
-        on('start_call', startCallSchema, ({ receiverId }) => {
+        on('start_call', startCallSchema, async ({ receiverId }) => {
+            if (!await mayCall(me, receiverId)) {
+                socket.emit('error', 'You cannot call this person.');
+                return;
+            }
             io.to(personalRoom(receiverId)).emit('incoming_call', {
                 senderId: me.id,
                 senderName: me.username,
@@ -132,9 +139,13 @@ class SocketService {
         });
     }
 
-    /** Closes every open connection of an account, for example when an admin blocks it. */
-    public disconnectAccount(accountId: string): void {
-        this.io?.in(personalRoom(accountId)).disconnectSockets(true);
+    /** Closes every open connection of an account, except those of one session if it is given. */
+    public disconnectAccount(accountId: string, exceptSession?: string): void {
+        this.io?.in(personalRoom(accountId)).except(exceptSession ? sessionRoom(exceptSession) : []).disconnectSockets(true);
+    }
+
+    public disconnectSession(sessionId: string): void {
+        this.io?.in(sessionRoom(sessionId)).disconnectSockets(true);
     }
 
     public emitNotification(userId: string, data: { title: string; message: string; type: string }): void {

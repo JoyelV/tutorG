@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { fetchUserProfile, editPassword, uploadImage, editUserProfile, login, register, resetPassword, sendOtp, verifyPasswordOtp, verifyRegisterOTP, resendOtp, googleSignIn, getMyMessages, getStatsCounts, fetchImage, logout } from '../controllers/userController';
+import { fetchUserProfile, uploadImage, editUserProfile, getMyMessages, getStatsCounts } from '../controllers/userController';
+import { authController, changePassword, confirmEmailChange, googleSignIn, logout, register, requestEmailChange, verifyRegistration } from '../controllers/authController';
 import { getZegoToken } from '../controllers/videoCallController';
 import upload from '../config/multerConfig';
 import { downloadCertificate, getCompletionCertificate, getCourses, getCurriculum, getCourseWithFeedbacks, getIndividualCourseData, getIndividualCourses, getInstructorCourses, getNotifications, getPublicInstructorData, getRecentlyAddedCourses, getRelatedCourses, getStudentCourseSummary, updateCourseRating, updateProgress } from '../controllers/courseController';
@@ -13,11 +14,13 @@ import { QuizController } from '../controllers/quizController'
 import { getCategories } from '../controllers/categoryController';
 import { validate } from '../middlewares/validate';
 import { checkoutSchema } from '../validations/checkoutSchema';
-import { loginSchema, otpSchema, registerSchema, resetPasswordSchema } from '../validations/authSchema';
-import { updatePasswordSchema, updateProfileSchema } from '../validations/userSchema';
-import { authRateLimiter } from '../middlewares/rateLimiter';
+import { forgotPasswordSchema, googleLoginSchema, loginSchema, registerSchema, resetPasswordSchema, verifyRegistrationSchema } from '../validations/authSchema';
+import { changeEmailSchema, confirmEmailSchema, updatePasswordSchema, updateProfileSchema } from '../validations/userSchema';
+import { limitByIp } from '../middlewares/rateLimiter';
+import { HOUR, MINUTE } from '../services/attemptLimiter';
 
 const router = Router();
+const auth = authController('user');
 const orderController = new OrderController();
 const quizController = new QuizController();
 const student = [verifyToken, requireRole('user')];
@@ -47,13 +50,13 @@ const student = [verifyToken, requireRole('user')];
  *               email: { type: string, format: email }
  *               password: { type: string, format: password }
  *     responses:
- *       201:
- *         description: OTP sent to email
+ *       200:
+ *         description: An email was sent. Returns the registrationId to send back with the code.
  *         content:
  *           application/json:
  *             schema: { $ref: '#/components/schemas/ApiResponse' }
  */
-router.post('/register', authRateLimiter, validate(registerSchema), register);
+router.post('/register', limitByIp('mail', 20, HOUR), validate(registerSchema), register);
 
 /**
  * @swagger
@@ -67,15 +70,15 @@ router.post('/register', authRateLimiter, validate(registerSchema), register);
  *         application/json:
  *           schema:
  *             type: object
- *             required: [email, otp]
+ *             required: [registrationId, otp]
  *             properties:
- *               email: { type: string }
+ *               registrationId: { type: string }
  *               otp: { type: string }
  *     responses:
  *       201:
  *         description: User registered successfully
  */
-router.post('/verify-registerotp', authRateLimiter, validate(otpSchema), verifyRegisterOTP);
+router.post('/verify-registerotp', limitByIp('verify-registration', 30, 15 * MINUTE), validate(verifyRegistrationSchema), verifyRegistration);
 
 /**
  * @swagger
@@ -97,9 +100,10 @@ router.post('/verify-registerotp', authRateLimiter, validate(otpSchema), verifyR
  *       200:
  *         description: Login successful
  */
-router.post('/login', authRateLimiter, validate(loginSchema), login);
-
-router.post('/google-login', authRateLimiter, googleSignIn);
+router.post('/login', validate(loginSchema), auth.login);
+router.post('/forgot-password', limitByIp('mail', 20, HOUR), validate(forgotPasswordSchema), auth.forgotPassword);
+router.post('/reset-password', limitByIp('reset-password', 20, 15 * MINUTE), validate(resetPasswordSchema), auth.resetPassword);
+router.post('/google-login', limitByIp('google-login', 30, 15 * MINUTE), validate(googleLoginSchema), googleSignIn);
 
 /**
  * @swagger
@@ -114,11 +118,6 @@ router.post('/google-login', authRateLimiter, googleSignIn);
  *         description: Logout successful
  */
 router.post('/logout', verifyToken, logout);
-
-router.post('/send-otp', authRateLimiter, sendOtp);
-router.post('/resend-otp', authRateLimiter, resendOtp);
-router.post('/verify-otp', authRateLimiter, validate(otpSchema), verifyPasswordOtp);
-router.post('/reset-password', authRateLimiter, validate(resetPasswordSchema), resetPassword);
 
 /**
  * @swagger
@@ -141,7 +140,9 @@ router.post('/reset-password', authRateLimiter, validate(resetPasswordSchema), r
  */
 router.get('/profile', student, fetchUserProfile);
 router.put('/profile', student, validate(updateProfileSchema), editUserProfile);
-router.put('/profile/password', student, validate(updatePasswordSchema), editPassword);
+router.put('/profile/password', student, validate(updatePasswordSchema), changePassword);
+router.post('/profile/email', student, validate(changeEmailSchema), requestEmailChange);
+router.post('/profile/email/confirm', student, validate(confirmEmailSchema), confirmEmailChange);
 router.put('/profile/image', student, upload.single('image'), uploadImage);
 router.get('/my-tutors', student, getMyTutors);
 

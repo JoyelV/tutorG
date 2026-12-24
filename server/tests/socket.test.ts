@@ -4,6 +4,7 @@ import { Server } from 'socket.io';
 import { io, Socket } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Message from '../models/Message';
+import Orders from '../models/Orders';
 import { socketService } from '../utils/socketService';
 import { accessToken, ids, mockAccounts, query, refreshToken } from './helpers/accounts';
 
@@ -44,16 +45,17 @@ const next = (client: Socket, event: string) => new Promise<any>((resolve) => cl
 /** Long enough for a local round trip; used only to show that nothing arrives. */
 const settle = () => new Promise((done) => setTimeout(done, 80));
 
-const student = () => connect({ token: accessToken(ids.student, 'user') });
-const otherStudent = () => connect({ token: accessToken(ids.otherStudent, 'user') });
-const tutor = () => connect({ token: accessToken(ids.tutor, 'instructor') });
+const student = () => connect({ token: accessToken(ids.student) });
+const otherStudent = () => connect({ token: accessToken(ids.otherStudent) });
+const tutor = () => connect({ token: accessToken(ids.tutor) });
 
 describe('connecting', () => {
   it('refuses a socket without a valid login', async () => {
     await expect(connect({})).rejects.toThrow();
     await expect(connect({ token: 'forged' })).rejects.toThrow();
-    await expect(connect({ token: accessToken(ids.student, 'admin') })).rejects.toThrow();
+    await expect(connect({ token: accessToken('9'.repeat(24)) })).rejects.toThrow();
     await expect(connect({ cookie: 'refreshToken=forged' })).rejects.toThrow();
+    await expect(connect({ cookie: `refreshToken=session-${ids.student}.guess` })).rejects.toThrow();
   });
 
   it('refuses a blocked account', async () => {
@@ -62,12 +64,12 @@ describe('connecting', () => {
   });
 
   it('accepts the login cookie, which is all the chat pages send', async () => {
-    const client = await connect({ cookie: `theme=dark; refreshToken=${refreshToken(ids.student, 'user')}` });
+    const client = await connect({ cookie: `theme=dark; refreshToken=${refreshToken(ids.student)}` });
     expect(client.connected).toBe(true);
   });
 
   it('falls back to the cookie when the access token has expired', async () => {
-    const client = await connect({ token: 'expired', cookie: `refreshToken=${refreshToken(ids.student, 'user')}` });
+    const client = await connect({ token: 'expired', cookie: `refreshToken=${refreshToken(ids.student)}` });
     expect(client.connected).toBe(true);
   });
 });
@@ -119,7 +121,7 @@ describe('messages', () => {
   });
 
   it('keeps admins out of student and instructor conversations', async () => {
-    const client = await connect({ token: accessToken(ids.admin, 'admin') });
+    const client = await connect({ token: accessToken(ids.admin) });
     client.emit('send_message', { receiver: ids.tutor, content: 'hi', messageId: 'm1' });
     await settle();
     expect(saved).toHaveLength(0);
@@ -141,7 +143,20 @@ describe('messages', () => {
 });
 
 describe('calls and notifications', () => {
+  it('does not ring an instructor whose course the student has not paid for', async () => {
+    vi.spyOn(Orders, 'exists').mockReturnValue(query(null));
+    const [caller, callee] = [await student(), await tutor()];
+    const rang = vi.fn();
+    callee.on('incoming_call', rang);
+    const refused = next(caller, 'error');
+    caller.emit('start_call', { receiverId: ids.tutor });
+    expect(await refused).toMatch(/cannot call/);
+    await settle();
+    expect(rang).not.toHaveBeenCalled();
+  });
+
   it('shows the real caller and the real room', async () => {
+    vi.spyOn(Orders, 'exists').mockReturnValue(query({ _id: 'order' }));
     const [caller, callee] = [await otherStudent(), await tutor()];
     const incoming = next(callee, 'incoming_call');
     caller.emit('start_call', { senderId: ids.student, senderName: 'student', receiverId: ids.tutor, roomId: 'evil' });

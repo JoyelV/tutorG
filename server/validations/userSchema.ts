@@ -1,10 +1,11 @@
 import { z } from 'zod';
+import { emailAddress, newPassword } from './authSchema';
 
 // What people may change about themselves. Role, account status, password, balances and ratings
-// are absent on purpose: `validate` drops every field that is not listed here.
+// are absent on purpose: `validate` drops every field that is not listed here. So is the email
+// address, which has to be confirmed first: see changeEmailSchema.
 const profileFields = z.object({
     username: z.string().min(3).max(30).optional(),
-    email: z.string().email().optional(),
     phone: z.string().regex(/^\d{10}$/, 'Phone number must be 10 digits').optional(),
     gender: z.string().optional(),
     dob: z.string().optional(),
@@ -34,10 +35,18 @@ export const updateInstructorProfileSchema = z.object({ body: instructorProfileF
 
 export const updatePasswordSchema = z.object({
     body: z.object({
-        currentPassword: z.string().min(1, 'Current password is required'),
-        newPassword: z.string().min(8, 'New password must be at least 8 characters long').regex(
-            /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#])[A-Za-z\d@$!%*?&#]{8,}$/,
-            'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character'
-        ),
+        currentPassword: z.string().min(1, 'Current password is required').max(200),
+        newPassword,
     }),
+});
+
+export const changeEmailSchema = z.object({
+    body: z.object({
+        currentPassword: z.string().min(1, 'Current password is required').max(200),
+        newEmail: emailAddress,
+    }),
+});
+
+export const confirmEmailSchema = z.object({
+    body: z.object({ token: z.string().min(1).max(100) }),
 });

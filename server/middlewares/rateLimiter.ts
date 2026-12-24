@@ -1,14 +1,20 @@
-import rateLimit from 'express-rate-limit';
+import { NextFunction, Request, Response } from 'express';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import { countAttempt } from '../services/attemptLimiter';
+import { asyncHandler } from '../utils/asyncHandler';
 
-export const authRateLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 10, // Limit each IP to 10 requests per `window` (here, per 15 minutes)
-    message: {
-        message: 'Too many requests from this IP, please try again after 15 minutes',
-    },
-    standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
-    legacyHeaders: false, // Disable the `X-RateLimit-*` headers
-});
+/**
+ * `req.ip` ignores X-Forwarded-For, which anyone can write, except for the proxies counted in
+ * TRUST_PROXY_HOPS. One home has a whole range of IPv6 addresses, so the range is what counts.
+ */
+export const clientIp = (req: Request): string => ipKeyGenerator(req.ip ?? 'unknown');
+
+/** Counted in the database, unlike generalRateLimiter, so a restart does not reset it. */
+export const limitByIp = (action: string, limit: number, windowMs: number) =>
+  asyncHandler(async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+    await countAttempt(`${action}:ip:${clientIp(req)}`, limit, windowMs);
+    next();
+  });
 
 export const generalRateLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute

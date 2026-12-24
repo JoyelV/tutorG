@@ -1,18 +1,12 @@
 import { Router } from 'express';
 import {
-    login,
-    sendOtp,
-    resetPassword,
     fetchUserProfile,
-    verifyPasswordOtp,
-    resendOtp,
     editUserProfile,
-    editPassword,
     uploadImage,
     getStripePayment,
-    logout
 }
     from '../controllers/instructorController';
+import { authController, changePassword, confirmEmailChange, logout, requestEmailChange } from '../controllers/authController';
 import upload from '../config/multerConfig';
 import { addLesson, createCourse, deleteCourse, deleteLesson, editCourse, getEnrolledMyCourses, getMyCourses, getMyStudents, getMyTutorCourses, getViewChapter, getViewChapters, getViewCourses, updateChapter } from '../controllers/courseController';
 import { createSimulatedPayout, getEarningDetails, getEarningHistory, getMyEarnings } from '../controllers/earningsController';
@@ -20,15 +14,17 @@ import { getMyMessages, getStudentsByInstructor, getStudentsChat } from '../cont
 import { requireRole, verifyToken } from '../utils/VerifyToken';
 import { getCategories } from '../controllers/categoryController';
 import { QuizController } from '../controllers/quizController'
-import { authRateLimiter } from '../middlewares/rateLimiter';
+import { limitByIp } from '../middlewares/rateLimiter';
+import { HOUR, MINUTE } from '../services/attemptLimiter';
 import { requireCourseOwner, requireLessonOwner } from '../middlewares/requireOwnership';
 import { validate } from '../middlewares/validate';
 import { addLessonSchema, createCourseSchema, updateCourseSchema } from '../validations/courseSchema';
-import { loginSchema, otpSchema, resetPasswordSchema } from '../validations/authSchema';
+import { forgotPasswordSchema, loginSchema, resetPasswordSchema } from '../validations/authSchema';
 import { simulatedPayoutSchema } from '../validations/payoutSchema';
-import { updateInstructorProfileSchema, updatePasswordSchema } from '../validations/userSchema';
+import { changeEmailSchema, confirmEmailSchema, updateInstructorProfileSchema, updatePasswordSchema } from '../validations/userSchema';
 
 const router = Router();
+const auth = authController('instructor');
 const quizController = new QuizController();
 
 /**
@@ -39,12 +35,10 @@ const quizController = new QuizController();
  */
 
 // AUTHENTICATION
-router.post('/login', authRateLimiter, validate(loginSchema), login);
+router.post('/login', validate(loginSchema), auth.login);
+router.post('/forgot-password', limitByIp('mail', 20, HOUR), validate(forgotPasswordSchema), auth.forgotPassword);
+router.post('/reset-password', limitByIp('reset-password', 20, 15 * MINUTE), validate(resetPasswordSchema), auth.resetPassword);
 router.post('/logout', verifyToken, logout);
-router.post('/send-otp', authRateLimiter, sendOtp);
-router.post('/resend-otp', authRateLimiter, resendOtp);
-router.post('/verify-otp', authRateLimiter, validate(otpSchema), verifyPasswordOtp);
-router.post('/reset-password', authRateLimiter, validate(resetPasswordSchema), resetPassword);
 
 router.get('/categories', getCategories);
 
@@ -54,7 +48,9 @@ router.use(verifyToken, requireRole('instructor'));
 //PROFILE MANAGEMENT
 router.get('/profile', fetchUserProfile);
 router.put('/profile', validate(updateInstructorProfileSchema), editUserProfile);
-router.put('/profile/password', validate(updatePasswordSchema), editPassword);
+router.put('/profile/password', validate(updatePasswordSchema), changePassword);
+router.post('/profile/email', validate(changeEmailSchema), requestEmailChange);
+router.post('/profile/email/confirm', validate(confirmEmailSchema), confirmEmailChange);
 router.put('/profile/image', upload.single('image'), uploadImage);
 
 //CHAT MANANGEMENT

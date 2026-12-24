@@ -27,7 +27,7 @@ export const errorHandler = (
         success: false,
         statusCode,
         message,
-        // Hide stack trace in production for security
-        stack: process.env.NODE_ENV === 'production' ? null : err.stack,
+        // Only when asked for: a server where NODE_ENV was forgotten must not show its code.
+        stack: process.env.NODE_ENV === 'development' ? err.stack : null,
     });
 };

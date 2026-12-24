@@ -12,7 +12,7 @@ import { deliver, event, fakeStripe, refundEvent } from './helpers/fakeStripe';
 
 vi.mock('../../middlewares/rateLimiter', () => {
   const pass = (_req: any, _res: any, next: any) => next();
-  return { generalRateLimiter: pass, authRateLimiter: pass };
+  return { generalRateLimiter: pass, limitByIp: () => pass, clientIp: () => '127.0.0.1' };
 });
 
 let stripe: ReturnType<typeof fakeStripe>;

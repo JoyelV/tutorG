@@ -17,6 +17,7 @@ export interface IInstructor {
   username: string;
   email: string;
   password: string;
+  loginCount?: number;
   role?: string;
   phone?: string;
   image?: string;
