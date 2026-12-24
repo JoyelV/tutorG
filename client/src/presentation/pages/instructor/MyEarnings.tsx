@@ -9,14 +9,20 @@ interface EarningsSummary {
   grossSalesPaise: number;
   grossEarningsPaise: number;
   refundsPaise: number;
+  /** Share lost to chargebacks decided against the instructor. */
+  disputesLostPaise: number;
   netEarningsPaise: number;
   simulatedPayoutsPaise: number;
+  /** Share held while a chargeback is open: not lost yet, but not withdrawable. */
+  disputedReservedPaise: number;
+  /** Earnings less refunds, lost disputes and payouts. */
+  settledBalancePaise: number;
   availableBalancePaise: number;
   actualPayoutsSupported: boolean;
 }
 
 interface HistoryEntry {
-  type: "sale" | "refund" | "simulated_payout";
+  type: "sale" | "refund" | "simulated_payout" | "dispute";
   date: string;
   courseTitle?: string;
   orderPaise?: number;
@@ -36,6 +42,7 @@ const TYPE_LABELS: Record<HistoryEntry["type"], string> = {
   sale: "Sale",
   refund: "Refund",
   simulated_payout: "Simulated payout",
+  dispute: "Chargeback lost",
 };
 
 const Earnings = () => {
@@ -104,9 +111,11 @@ const Earnings = () => {
   const figures = [
     { label: "Gross earnings", paise: summary.grossEarningsPaise, note: `${summary.sharePercent}% of ${money(summary.grossSalesPaise)} in sales` },
     { label: "Refunds and deductions", paise: 0 - summary.refundsPaise, note: "Your share of money returned to students" },
-    { label: "Net earnings", paise: summary.netEarningsPaise, note: "Gross earnings less refunds" },
+    { label: "Chargebacks lost", paise: 0 - summary.disputesLostPaise, note: "Your share of payments lost to a chargeback" },
+    { label: "Net earnings", paise: summary.netEarningsPaise, note: "Gross earnings less refunds and lost chargebacks" },
     { label: "Simulated payouts", paise: 0 - summary.simulatedPayoutsPaise, note: "Recorded in TutorG only, not sent to a bank" },
-    { label: "Available balance", paise: summary.availableBalancePaise, note: "Net earnings less simulated payouts" },
+    { label: "Held for open disputes", paise: 0 - summary.disputedReservedPaise, note: "Reserved while a chargeback is decided — not available to withdraw" },
+    { label: "Available balance", paise: summary.availableBalancePaise, note: "What you can withdraw: settled earnings, less money held for open disputes" },
     ...(summary.actualPayoutsSupported ? [] : [{ label: "Actual payouts", paise: null, note: "Not supported: TutorG cannot transfer money" }]),
   ];
 
@@ -132,7 +141,7 @@ const Earnings = () => {
 
       {summary.availableBalancePaise < 0 && (
         <Alert severity="warning" className="mb-6">
-          Your balance is negative, because a sale was refunded after a simulated payout. New sales are set against it.
+          Your balance is negative, because a sale was refunded or charged back after a simulated payout. New sales are set against it.
         </Alert>
       )}
 

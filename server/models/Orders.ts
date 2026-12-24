@@ -15,8 +15,14 @@ export const REFUNDED = 'refunded';
  */
 export const PAID = { status: { $nin: [...UNPAID, DUPLICATE, REFUNDED] } };
 
-/** Every purchase that ever earned something, including those refunded since. */
+/** Every purchase that ever earned something, including those refunded or charged back since. */
 export const SOLD = { status: { $nin: [...UNPAID, DUPLICATE] } };
+
+/**
+ * Add to a PAID access check to also exclude an order whose course is held back by a chargeback:
+ * `open` suspends access while the dispute runs, `lost` revokes it. A `won` entry does not block.
+ */
+export const NOT_DISPUTED = { disputes: { $not: { $elemMatch: { status: { $in: ['open', 'lost'] } } } } };
 
 export interface ORDER extends Document {
   studentId: mongoose.Schema.Types.ObjectId;
@@ -35,6 +41,12 @@ export interface ORDER extends Document {
   /** The instructor's part of `amount`, as agreed when it was paid. Older orders lack it. */
   instructorSharePaise?: number;
   refunds?: { refundId: string; amountPaise: number; date: Date }[];
+  /**
+   * Chargebacks that touched this order. `open` reserves the share (not withdrawable, not yet
+   * lost); `lost` is a permanent loss, like a refund; `won` released the reservation. Access is
+   * suspended while any entry is `open` and revoked once one is `lost`.
+   */
+  disputes?: { disputeId: string; amountPaise: number; status: 'open' | 'lost' | 'won'; date: Date }[];
   metadata: any;
   createdAt: Date;
   updatedAt: Date;
@@ -78,6 +90,10 @@ const orderSchema = new Schema<ORDER>({
   instructorSharePaise: { type: Number, validate: Number.isInteger },
   refunds: {
     type: [{ _id: false, refundId: String, amountPaise: Number, date: Date }],
+    default: undefined,
+  },
+  disputes: {
+    type: [{ _id: false, disputeId: String, amountPaise: Number, status: { type: String, enum: ['open', 'lost', 'won'] }, date: Date }],
     default: undefined,
   },
   metadata: {

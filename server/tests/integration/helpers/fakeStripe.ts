@@ -59,5 +59,24 @@ export const event = (session: any, type = 'checkout.session.completed') =>
 export const refundEvent = (paymentIntent: string, amount: number, refund: object = {}, type = 'refund.created') =>
   event({ id: `re_${randomUUID()}`, object: 'refund', amount, payment_intent: paymentIntent, status: 'succeeded', metadata: {}, created: Math.ceil(Date.now() / 1000), ...refund }, type);
 
+type DisputeStatus = 'warning_needs_response' | 'needs_response' | 'under_review' | 'won' | 'lost' | 'warning_closed';
+
+/**
+ * What Stripe sends for a chargeback. Pass the same `id` across calls to move one dispute through
+ * its lifecycle (created -> closed). `status` drives whether it opens, is won or is lost.
+ */
+export const disputeEvent = (
+  paymentIntent: string,
+  amount: number,
+  status: DisputeStatus,
+  { id, type, charge, reason }: { id?: string; type?: string; charge?: string; reason?: string } = {},
+) => {
+  const closed = status === 'won' || status === 'lost' || status === 'warning_closed';
+  return event({
+    id: id ?? `dp_${randomUUID()}`, object: 'dispute', payment_intent: paymentIntent, charge: charge ?? `ch_${randomUUID()}`,
+    amount, currency: 'inr', status, reason: reason ?? 'fraudulent', created: Math.ceil(Date.now() / 1000),
+  }, type ?? (closed ? 'charge.dispute.closed' : 'charge.dispute.created'));
+};
+
 /** Delivers an event as Stripe does: signed, over HTTP. */
 export const deliver = (body: object) => send(JSON.stringify(body));

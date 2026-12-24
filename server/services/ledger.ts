@@ -22,6 +22,17 @@ export const orderShare = (order: Pick<ORDER, 'amount' | 'instructorSharePaise'>
 export const refundedPaise = (order: Pick<ORDER, 'refunds'>): number =>
   sumPaise((order.refunds ?? []).map((refund) => refund.amountPaise));
 
+/** Paise of this order's charge accounted for by disputes in any of the given states. */
+export const disputedPaise = (order: Pick<ORDER, 'disputes'>, states: Array<'open' | 'lost' | 'won'>): number =>
+  sumPaise((order.disputes ?? []).filter((dispute) => states.includes(dispute.status)).map((dispute) => dispute.amountPaise));
+
+/**
+ * Paise of the order that are gone for good: refunded, plus disputes lost. Refunds and lost
+ * disputes share one cap (the order total), so the two can never reverse more than was paid.
+ */
+export const permanentlyRecoveredPaise = (order: Pick<ORDER, 'amount' | 'refunds' | 'disputes'>): number =>
+  Math.min(orderPaise(order), refundedPaise(order) + disputedPaise(order, ['lost']));
+
 /**
  * How much of the share is lost once `refunded` paise of the order have been returned. It is
  * always worked out from the total, so that several partial refunds add up to exactly the share.

@@ -7,12 +7,12 @@ import SimulatedPayout, { ISimulatedPayout } from '../models/SimulatedPayout';
 import { AppError } from '../utils/AppError';
 import { sumPaise, toPaise, toRupees } from '../utils/money';
 import { inTransaction } from '../utils/transaction';
-import { INSTRUCTOR_SHARE_PERCENT, adjustBalance, orderPaise, orderShare, refundedPaise, shareLost, splitRepeats } from './ledger';
+import { INSTRUCTOR_SHARE_PERCENT, adjustBalance, disputedPaise, orderPaise, orderShare, permanentlyRecoveredPaise, refundedPaise, shareLost, splitRepeats } from './ledger';
 
 const PAGE_SIZE = 10;
 
 type Entry = {
-  type: 'sale' | 'refund' | 'simulated_payout';
+  type: 'sale' | 'refund' | 'simulated_payout' | 'dispute';
   date: Date;
   courseId?: unknown;
   /** What the student paid or got back. */
@@ -46,9 +46,24 @@ type Records = Awaited<ReturnType<typeof loadRecords>>;
 
 const summarise = ({ sales, payouts }: Records) => {
   const grossEarningsPaise = sumPaise(sales.map(orderShare));
-  const refundsPaise = sumPaise(sales.map((order) => shareLost(order, refundedPaise(order))));
+
+  // Three cumulative layers of lost share per order: refunds, then disputes lost, then disputes
+  // still open. Each is the increment over the layer below, so they never overlap or exceed the
+  // order's share — the key safeguard against double-counting a reversal.
+  const refundedBase = (order: ORDER) => Math.min(orderPaise(order), refundedPaise(order));
+  const lostBase = (order: ORDER) => permanentlyRecoveredPaise(order); // refunds + disputes lost
+  const openBase = (order: ORDER) =>
+    Math.min(orderPaise(order), refundedPaise(order) + disputedPaise(order, ['lost']) + disputedPaise(order, ['open']));
+
+  const refundsPaise = sumPaise(sales.map((order) => shareLost(order, refundedBase(order))));
+  const disputesLostPaise = sumPaise(sales.map((order) => shareLost(order, lostBase(order)) - shareLost(order, refundedBase(order))));
+  const disputedReservedPaise = sumPaise(sales.map((order) => shareLost(order, openBase(order)) - shareLost(order, lostBase(order))));
+
   const simulatedPayoutsPaise = sumPaise(payouts.map((payout) => payout.amountPaise));
-  const netEarningsPaise = grossEarningsPaise - refundsPaise;
+  const netEarningsPaise = grossEarningsPaise - refundsPaise - disputesLostPaise;
+  // What the stored balance should equal: earnings, less refunds, lost disputes and payouts. Open
+  // disputes do not change the stored balance; they only hold money back from withdrawal.
+  const settledBalancePaise = netEarningsPaise - simulatedPayoutsPaise;
   return {
     currency: CURRENCY,
     sharePercent: INSTRUCTOR_SHARE_PERCENT,
@@ -58,10 +73,15 @@ const summarise = ({ sales, payouts }: Records) => {
     grossEarningsPaise,
     /** The part of that share returned to students. */
     refundsPaise,
+    /** The share lost to chargebacks decided against the instructor. */
+    disputesLostPaise,
     netEarningsPaise,
     simulatedPayoutsPaise,
-    /** Negative when a refund follows a payout. */
-    availableBalancePaise: netEarningsPaise - simulatedPayoutsPaise,
+    /** Share reserved while a chargeback is open: not lost yet, but not withdrawable either. */
+    disputedReservedPaise,
+    settledBalancePaise,
+    /** What may actually be withdrawn. Negative when a refund or dispute follows a payout. */
+    availableBalancePaise: settledBalancePaise - disputedReservedPaise,
     /** TutorG cannot transfer money to a bank account. */
     actualPayoutsSupported: false,
   };
@@ -72,13 +92,22 @@ export const getEarnings = async (instructorId: string) => summarise(await loadR
 const toEntries = ({ sales, payouts }: Records): Entry[] => [
   ...sales.flatMap((order): Entry[] => {
     const { courseId } = order;
+    const paid = orderPaise(order);
     let refunded = 0;
     const refunds = (order.refunds ?? []).map(({ amountPaise, date }): Entry => {
       const before = shareLost(order, refunded);
       refunded += amountPaise;
       return { type: 'refund', date, courseId, orderPaise: -amountPaise, amountPaise: before - shareLost(order, refunded) };
     });
-    return [{ type: 'sale', date: order.createdAt, courseId, orderPaise: orderPaise(order), amountPaise: orderShare(order) }, ...refunds];
+    // Lost chargebacks reduce the balance; they layer on top of refunds and cap at the order. Open
+    // and won disputes do not change the stored balance (they are reported as a reserved amount).
+    let recovered = refundedPaise(order);
+    const disputes = (order.disputes ?? []).filter((dispute) => dispute.status === 'lost').map(({ amountPaise, date }): Entry => {
+      const before = shareLost(order, Math.min(paid, recovered));
+      recovered += amountPaise;
+      return { type: 'dispute', date, courseId, orderPaise: -amountPaise, amountPaise: before - shareLost(order, Math.min(paid, recovered)) };
+    });
+    return [{ type: 'sale', date: order.createdAt, courseId, orderPaise: paid, amountPaise: orderShare(order) }, ...refunds, ...disputes];
   }),
   ...payouts.map(({ date, amountPaise }): Entry => ({ type: 'simulated_payout', date, amountPaise: -amountPaise })),
 ];
@@ -132,12 +161,15 @@ export const simulatePayout = (instructorId: string, amount: string, requestId: 
 export const reconcile = async (instructorId: string) => {
   // One moment in time, so that a sale during the check is not reported as a difference.
   const records = await inTransaction((tx) => loadRecords(instructorId, tx));
-  const { availableBalancePaise } = summarise(records);
+  const { settledBalancePaise, disputedReservedPaise } = summarise(records);
   return {
     instructorId,
     storedBalancePaise: records.storedBalancePaise,
-    expectedBalancePaise: availableBalancePaise,
-    differencePaise: records.storedBalancePaise - availableBalancePaise,
+    // The stored balance tracks settled money. Open disputes hold money back from withdrawal
+    // without changing the stored balance, so they are reported separately, not as a difference.
+    expectedBalancePaise: settledBalancePaise,
+    differencePaise: records.storedBalancePaise - settledBalancePaise,
+    disputedReservedPaise,
     /** Credited by an older version although the student had already paid for the course. */
     repeatedOrders: records.repeats.map((order) => ({ orderId: String(order._id), sharePaise: orderShare(order) })),
     ordersWithFractionsOfPaise: records.sales.filter((order) => orderPaise(order) / 100 !== order.amount).map((order) => String(order._id)),

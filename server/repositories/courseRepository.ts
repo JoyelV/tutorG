@@ -8,7 +8,7 @@ import { CategoryDocument } from '../models/Category';
 import { LessonDocument } from '../models/Lesson';
 import { INotification } from '../models/Notification';
 import Feedback from '../models/Feedback';
-import { ORDER, PAID } from '../models/Orders';
+import { NOT_DISPUTED, ORDER, PAID } from '../models/Orders';
 import { IUser } from '../entities/IUser';
 
 // Local helper type for lean() results (plain JS objects)
@@ -38,7 +38,7 @@ export class CourseRepository {
   }
 
   async isEnrolled(courseId: string, studentId: string): Promise<boolean> {
-    return (await Orders.exists({ courseId, studentId, ...PAID })) !== null;
+    return (await Orders.exists({ courseId, studentId, ...PAID, ...NOT_DISPUTED })) !== null;
   }
 
   async findCourseById(courseId: string): Promise<Lean<ICourse> | null> {
@@ -207,7 +207,7 @@ export class CourseRepository {
     totalLessons: number;
   }> {
     const course = (await Course.findById(courseId).lean().exec()) as Lean<ICourse> | null;
-    const order = (await Orders.findOne({ courseId, studentId, ...PAID }).lean().exec()) as ORDER | null;
+    const order = (await Orders.findOne({ courseId, studentId, ...PAID, ...NOT_DISPUTED }).lean().exec()) as ORDER | null;
     const studentProgress = (await CourseProgress.findOne({
       courseId,
       studentId,

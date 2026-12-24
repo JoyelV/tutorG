@@ -9,7 +9,7 @@ import { logger } from '../utils/logger';
 import { sumPaise } from '../utils/money';
 import { inTransaction } from '../utils/transaction';
 import { grantCourse } from './fulfilmentService';
-import { adjustBalance, orderPaise, refundedPaise, shareLost, splitRepeats } from './ledger';
+import { adjustBalance, orderPaise, permanentlyRecoveredPaise, refundedPaise, shareLost, splitRepeats } from './ledger';
 
 type Allocation = { order: ORDER; amountPaise: number };
 
@@ -51,8 +51,11 @@ const applyTo = async ({ order, amountPaise }: Allocation, refund: Stripe.Refund
   await Orders.updateOne({ _id: order._id }, { $push: { refunds: entry } }, { session: tx });
   if (order.status === DUPLICATE) return; // it never earned anything or gave access
 
-  const before = refundedPaise(order);
-  await adjustBalance(order.tutorId, shareLost(order, before) - shareLost(order, before + amountPaise), tx);
+  // Layer this refund on top of what disputes have already taken, so a refund and a lost
+  // chargeback on the same order can never reverse more than the order's share.
+  const before = permanentlyRecoveredPaise(order);
+  const after = Math.min(orderPaise(order), before + amountPaise);
+  await adjustBalance(order.tutorId, shareLost(order, before) - shareLost(order, after), tx);
   if (amountPaise === left(order)) await endPurchase(order, tx);
 };
 
