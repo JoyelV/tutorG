@@ -16,6 +16,14 @@ jobs:
         working-directory: server
     steps:
       - uses: actions/checkout@v4
+      - name: Compiled output must not be committed
+        working-directory: ${{ github.workspace }}
+        run: |
+          if git ls-files --error-unmatch server/dist > /dev/null 2>&1; then
+            echo "::error::server/dist is tracked in git. The production build must be generated from source (npm run build), never committed, so a stale build can never be deployed in place of the current source."
+            exit 1
+          fi
+          echo "OK: server/dist is not tracked"
       - uses: actions/setup-node@v4
         with:
           node-version-file: server/.nvmrc
@@ -29,4 +37,20 @@ jobs:
           path: ~/.cache/mongodb-binaries
           key: mongodb-${{ runner.os }}-${{ hashFiles('server/package-lock.json') }}
       - run: npm run test:integration
-      - run: npm run build
+      # Build from source (prebuild cleans dist/ first) and confirm the production
+      # entry point was produced. This is what a host must run instead of shipping a
+      # committed build.
+      - name: Clean build from source and verify artifacts
+        run: |
+          npm run build
+          npm run verify-build
+      # The production start command is gated by `prestart` -> verify-build. Prove that
+      # gate fails clearly when no build is present, rather than running stale code.
+      - name: Production start is blocked without a build
+        run: |
+          rm -rf dist
+          if npm run verify-build; then
+            echo "::error::verify-build passed with no dist/; the missing-artifact start guard is broken."
+            exit 1
+          fi
+          echo "OK: start is blocked with a clear error when dist/ is absent"

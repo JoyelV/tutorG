@@ -1,3 +1,8 @@
 node_modules/
 node_modules/.cache/
 .env
+
+# Compiled output. This is generated from the TypeScript source by `npm run build`
+# and must NOT be committed: a stale committed build can be deployed in place of the
+# current, secured source. Production builds from source (see README "Deployment").
+dist/

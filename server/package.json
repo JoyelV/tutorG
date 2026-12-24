@@ -2,9 +2,12 @@
   "name": "server",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "dist/server.js",
   "scripts": {
+    "prebuild": "node scripts/clean-dist.js",
     "build": "tsc",
+    "verify-build": "node scripts/verify-build.js",
+    "prestart": "node scripts/verify-build.js",
     "start": "node dist/server.js",
     "dev": "nodemon --exec ts-node server.ts",
     "test": "vitest run",
@@ -13,7 +16,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.test.json"
   },
   "engines": {
-    "node": "18.x"
+    "node": "20.x"
   },
   "keywords": [],
   "author": "",
