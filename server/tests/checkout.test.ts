@@ -12,6 +12,9 @@ vi.mock('../middlewares/rateLimiter', () => {
   return { generalRateLimiter: pass, authRateLimiter: pass };
 });
 
+// Transactions, and everything about simultaneous checkouts, are tested in tests/integration.
+vi.mock('../utils/transaction', () => ({ inTransaction: (work: any) => work(null), isDuplicateKey: () => false }));
+
 const sessions = Object.getPrototypeOf(new Stripe(testEnv.STRIPE_SECRET_KEY).checkout.sessions);
 const courseId = (n: number) => n.toString(16).padStart(24, '0');
 const NODE = courseId(1);
@@ -40,7 +43,7 @@ beforeEach(() => {
   findCourses = vi.spyOn(Course, 'find').mockReturnValue(query([]));
   findOrders = vi.spyOn(Orders, 'find').mockReturnValue(query([]));
   insertOrders = vi.spyOn(Orders, 'insertMany').mockImplementation((async () => { calls.push('orders'); return []; }) as any);
-  updateOrders = vi.spyOn(Orders, 'updateMany').mockImplementation((() => { calls.push('update'); return query({}); }) as any);
+  updateOrders = vi.spyOn(Orders, 'updateMany').mockImplementation((() => { calls.push('update'); return query({ matchedCount: pending().length }); }) as any);
   createSession = vi.spyOn(sessions, 'create').mockImplementation(async () => {
     calls.push('stripe');
     return { id: 'cs_test_1', url: 'https://stripe.test/pay' };
@@ -167,7 +170,7 @@ describe('pending orders', () => {
     expect(rest).toEqual([]);
     expect(stripeRequest().metadata).toEqual({ type: 'course_purchase', checkoutId });
     expect(createSession.mock.calls[0][1]).toEqual({ idempotencyKey: checkoutId });
-    expect(updateOrders).toHaveBeenCalledWith({ checkoutId }, { sessionId: 'cs_test_1' });
+    expect(updateOrders).toHaveBeenCalledWith({ checkoutId, status: 'pending' }, { sessionId: 'cs_test_1' });
   });
 
   it('satisfy the order schema before a Stripe session exists', async () => {
@@ -188,6 +191,6 @@ describe('pending orders', () => {
     const res = await checkout(both);
     expect(res.status).toBe(502);
     expect(res.body.message).not.toContain('API Key');
-    expect(updateOrders).toHaveBeenCalledWith({ checkoutId: pending()[0].checkoutId, status: 'pending' }, { status: 'failed' });
+    expect(updateOrders).toHaveBeenCalledWith({ checkoutId: pending()[0].checkoutId, status: 'pending' }, { status: 'failed', holdsCourse: false });
   });
 });

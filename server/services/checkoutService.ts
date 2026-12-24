@@ -1,22 +1,18 @@
 import { randomUUID } from 'crypto';
-import Stripe from 'stripe';
-import { STRIPE_LIMITS, stripe } from '../config/stripe';
-import CartModel from '../models/Cart';
+import { CURRENCY, STRIPE_LIMITS, stripe } from '../config/stripe';
+import { ICourse } from '../entities/ICourse';
 import Course from '../models/Course';
-import Instructor from '../models/Instructor';
-import Orders, { ORDER, PAID } from '../models/Orders';
+import Orders, { PAID } from '../models/Orders';
 import { AppError } from '../utils/AppError';
 import { logger } from '../utils/logger';
-import { shareOfPaise, toPaise, toRupees } from '../utils/money';
-import { socketService } from '../utils/socketService';
+import { sumPaise, toPaise, toRupees } from '../utils/money';
+import { inTransaction, isDuplicateKey } from '../utils/transaction';
+import { closeOrders } from './fulfilmentService';
 
-const CURRENCY = 'inr';
-const INSTRUCTOR_SHARE_PERCENT = 20;
-
-const sum = (amounts: number[]) => amounts.reduce((total, amount) => total + amount, 0);
+type Line = { course: ICourse; paise: number };
 
 /** Looks up what the student asked for. The whole cart is refused if any part of it cannot be sold. */
-const priceCourses = async (studentId: string, courseIds: string[]) => {
+const priceCourses = async (studentId: string, courseIds: string[]): Promise<Line[]> => {
   const found = await Course.find({ _id: { $in: courseIds }, status: 'published', isApproved: true });
   const byId = new Map(found.map((course) => [String(course._id), course]));
 
@@ -38,11 +34,85 @@ const priceCourses = async (studentId: string, courseIds: string[]) => {
     throw new AppError(409, `You already own "${byId.get(String(owned.courseId))?.title}". Remove it and try again.`);
   }
 
-  const total = sum(lines.map((line) => line.paise));
+  const total = sumPaise(lines.map((line) => line.paise));
   if (total > STRIPE_LIMITS.maxPaise || (total > 0 && total < STRIPE_LIMITS.minPaise)) {
     throw new AppError(400, `The total must be between ₹${toRupees(STRIPE_LIMITS.minPaise)} and ₹${toRupees(STRIPE_LIMITS.maxPaise)}`);
   }
   return lines;
+};
+
+const isExpired = async (sessionId: string): Promise<boolean> => {
+  try {
+    await stripe.checkout.sessions.expire(sessionId);
+    return true;
+  } catch {
+    // Stripe refuses unless the session is open, so its state tells what happened.
+    const { status } = await stripe.checkout.sessions.retrieve(sessionId);
+    if (status === 'open') throw new Error(`Session ${sessionId} is still open`);
+    return status === 'expired';
+  }
+};
+
+/**
+ * Closes the student's earlier unpaid checkouts of these courses, for example in another tab.
+ * Stripe decides: a session can be expired or paid, never both. So once it is expired, the old
+ * page cannot take money any more, and a new one may be opened.
+ */
+const closeEarlierCheckouts = async (studentId: string, courseIds: string[]): Promise<void> => {
+  const open = await Orders.find({ studentId, courseId: { $in: courseIds }, status: 'pending' });
+  const checkouts = new Map(open.map((order) => [order.checkoutId, order.sessionId]));
+
+  for (const [checkoutId, sessionId] of checkouts) {
+    if (!checkoutId) continue;
+    if (!sessionId) {
+      await abandonUnopened(checkoutId);
+      continue;
+    }
+    let expired: boolean;
+    try {
+      expired = await isExpired(sessionId);
+    } catch (error) {
+      logger.error(`Earlier checkout ${checkoutId} could not be closed:`, error);
+      throw new AppError(502, 'Payment could not be started. Please try again.');
+    }
+    if (!expired) throw new AppError(409, 'Your payment for a course in this cart is being confirmed. Please check your courses in a minute.');
+    await closeOrders(checkoutId, 'expired');
+  }
+};
+
+/**
+ * Closes a checkout without a saved session: its server died, or is talking to Stripe right now.
+ * Nobody has its payment link yet, and `startCheckout` hands the link out only if it can still
+ * save the session on every order. One of the two succeeds.
+ */
+const abandonUnopened = (checkoutId: string): Promise<void> => inTransaction(async (tx) => {
+  const { matchedCount } = await Orders.updateMany(
+    { checkoutId, status: 'pending', sessionId: { $exists: false } }, { status: 'expired', holdsCourse: false }, { session: tx },
+  );
+  const total = await Orders.countDocuments({ checkoutId }).session(tx);
+  if (matchedCount !== total) throw openedElsewhere();
+});
+
+const openedElsewhere = () =>
+  new AppError(409, 'A payment for a course in this cart was just started in another window. Please try again.');
+
+/** Saves all pending orders or none. The unique index refuses a second open order for a course. */
+const saveOrders = async (studentId: string, checkoutId: string, lines: Line[]): Promise<void> => {
+  const orders = lines.map(({ course, paise }) => ({
+    studentId,
+    courseId: course._id,
+    tutorId: course.instructorId,
+    amount: toRupees(paise),
+    paymentMethod: 'Stripe',
+    status: 'pending',
+    checkoutId,
+    holdsCourse: true,
+  }));
+  try {
+    await inTransaction((tx) => Orders.insertMany(orders, { session: tx }));
+  } catch (error) {
+    throw isDuplicateKey(error) ? openedElsewhere() : error;
+  }
 };
 
 /**
@@ -51,18 +121,11 @@ const priceCourses = async (studentId: string, courseIds: string[]) => {
  */
 export const startCheckout = async (studentId: string, courseIds: string[]): Promise<string | null> => {
   const lines = await priceCourses(studentId, courseIds);
+  await closeEarlierCheckouts(studentId, courseIds);
   const checkoutId = randomUUID();
+  await saveOrders(studentId, checkoutId, lines);
 
-  await Orders.insertMany(lines.map(({ course, paise }) => ({
-    studentId,
-    courseId: course._id,
-    tutorId: course.instructorId,
-    amount: toRupees(paise),
-    paymentMethod: 'Stripe',
-    status: 'pending',
-    checkoutId,
-  })));
-
+  let sessionId: string | undefined;
   try {
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
@@ -86,77 +149,16 @@ export const startCheckout = async (studentId: string, courseIds: string[]): Pro
       metadata: { type: 'course_purchase', checkoutId },
     }, { idempotencyKey: checkoutId });
 
-    await Orders.updateMany({ checkoutId }, { sessionId: session.id });
+    sessionId = session.id;
+    const { matchedCount } = await Orders.updateMany({ checkoutId, status: 'pending' }, { sessionId });
+    if (matchedCount !== lines.length) throw openedElsewhere();
     return session.url;
   } catch (error) {
+    // The student never receives the payment link, so these orders can no longer be paid.
+    if (sessionId) await stripe.checkout.sessions.expire(sessionId).catch(() => undefined);
+    await closeOrders(checkoutId, 'failed');
+    if (error instanceof AppError) throw error;
     logger.error(`Checkout ${checkoutId} could not be started:`, error);
-    // The student never receives a payment link, so these orders can no longer be paid.
-    await Orders.updateMany({ checkoutId, status: 'pending' }, { status: 'failed' });
     throw new AppError(502, 'Payment could not be started. Please try again.');
   }
-};
-
-const refuse = (session: Stripe.Checkout.Session, reason: string): never => {
-  logger.error(`Stripe webhook rejected: ${reason} on session ${session.id}`);
-  throw new AppError(400, 'Invalid webhook request');
-};
-
-/** Every step may safely run again, except the last one, which credits the instructor. */
-const fulfilOrder = async (order: ORDER, sessionId: string) => {
-  const course = await Course.findById(order.courseId);
-  if (!course) throw new AppError(404, 'Course not found in purchase flow');
-  const instructor = await Instructor.findById(order.tutorId);
-  if (!instructor) throw new AppError(404, 'Instructor not found for earnings update');
-
-  // Only one delivery of the event can move an order out of `pending`.
-  const claimed = await Orders.findOneAndUpdate(
-    { _id: order._id, status: 'pending' }, { status: 'completed', sessionId }, { new: true },
-  );
-  if (!claimed) {
-    logger.warn(`Order ${order._id} was not pending; nothing was changed`);
-    return;
-  }
-
-  try {
-    await Course.findByIdAndUpdate(order.courseId, { $addToSet: { students: order.studentId } });
-    await CartModel.findOneAndDelete({ user: order.studentId, course: order.courseId });
-
-    const share = shareOfPaise(toPaise(order.amount), INSTRUCTOR_SHARE_PERCENT);
-    // Rounding here removes the error that older floating-point sums left in the balance.
-    const balance = Math.round((instructor.currentBalance as number) * 100);
-    instructor.currentBalance = toRupees(balance + share);
-    await instructor.save();
-  } catch (error) {
-    // Lets Stripe's next delivery try again.
-    await Orders.updateOne({ _id: order._id }, { status: 'pending' });
-    throw error;
-  }
-
-  socketService.emitNotification(String(order.tutorId), {
-    title: 'New Student Enrollment!',
-    message: `A new student has enrolled in your course "${course.title}".`,
-    type: 'info',
-  });
-};
-
-/** Completes the pending orders of a paid checkout, at the price they were saved with. */
-export const completeCheckout = async (session: Stripe.Checkout.Session): Promise<void> => {
-  const checkoutId = session.metadata?.checkoutId;
-  const orders = checkoutId ? await Orders.find({ checkoutId }) : [];
-  if (orders.length === 0) return refuse(session, 'no matching checkout');
-  if (session.payment_status === 'unpaid') return refuse(session, 'payment not received');
-
-  const expected = sum(orders.map((order) => toPaise(order.amount)));
-  if (session.currency !== CURRENCY || session.amount_total !== expected) {
-    return refuse(session, `expected ${expected} ${CURRENCY}, received ${session.amount_total} ${session.currency}`);
-  }
-
-  // One at a time: two courses by the same instructor both change that instructor's balance.
-  for (const order of orders) await fulfilOrder(order, session.id);
-};
-
-/** Stripe closes an unpaid session after a day. */
-export const expireCheckout = async (session: Stripe.Checkout.Session): Promise<void> => {
-  const checkoutId = session.metadata?.checkoutId;
-  if (checkoutId) await Orders.updateMany({ checkoutId, status: 'pending' }, { status: 'expired' });
 };

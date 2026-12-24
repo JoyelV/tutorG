@@ -29,6 +29,18 @@ describe('validateEnv', () => {
     expect(() => validateEnv()).toThrow('exit 1');
   });
 
+  it.each([
+    'mongodb://127.0.0.1:27017/tutorg', 'mongodb://a:27017,b:27017,c:27017/tutorg?replicaSet=rs0', 'mongodb+srv://cluster.example.test/tutorg',
+  ])('accepts the database address %s', (uri) => {
+    process.env.MONGO_URI = uri;
+    expect(validateEnv().MONGO_URI).toBe(uri);
+  });
+
+  it.each(['', 'mongodb://', 'https://example.test'])('refuses the database address %j', (uri) => {
+    process.env.MONGO_URI = uri;
+    expect(() => validateEnv()).toThrow('exit 1');
+  });
+
   it('never logs the rejected value', () => {
     process.env.STRIPE_WEBHOOK_SECRET = 'sk_test_pasted_the_wrong_value';
     expect(() => validateEnv()).toThrow('exit 1');

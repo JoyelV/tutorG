@@ -1,8 +1,8 @@
-import mongoose from 'mongoose';
 import dotenv from 'dotenv';
 import http from 'http';
 import { Server } from 'socket.io';
 import connectCloudinary from './config/cloudinary';
+import { connectDatabase } from './config/database';
 import { validateEnv } from './config/env';
 import { logger } from './utils/logger';
 import { socketService } from './utils/socketService';
@@ -26,15 +26,16 @@ export const io = new Server(server, {
 
 socketService.init(io);
 
-const MONGO_URI = process.env.MONGO_URI || '';
-mongoose.connect(MONGO_URI)
-  .then(() => logger.info('MongoDB connected successfully'))
+connectCloudinary();
+
+const PORT = process.env.PORT;
+connectDatabase(process.env.MONGO_URI || '')
+  .then(() => {
+    logger.info('MongoDB connected successfully');
+    // Not before: without its indexes, the database could accept a double purchase.
+    server.listen(PORT, () => logger.info(`Server running on http://localhost:${PORT}`));
+  })
   .catch((err) => {
     logger.error(`MongoDB connection error: ${err}`);
     process.exit(1);
   });
-
-connectCloudinary();
-
-const PORT = process.env.PORT;
-server.listen(PORT, () => logger.info(`Server running on http://localhost:${PORT}`));

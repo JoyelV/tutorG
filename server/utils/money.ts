@@ -16,5 +16,7 @@ export const toPaise = (rupees: unknown): number => {
 
 export const toRupees = (paise: number): number => paise / 100;
 
+export const sumPaise = (amounts: number[]): number => amounts.reduce((total, amount) => total + amount, 0);
+
 /** A percentage of an amount, rounded to the nearest whole paise. */
 export const shareOfPaise = (paise: number, percent: number): number => Math.round((paise * percent) / 100);

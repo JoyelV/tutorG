@@ -1,0 +1,55 @@
+import { randomUUID } from 'crypto';
+import Stripe from 'stripe';
+import { vi } from 'vitest';
+import { testEnv } from '../../helpers/testEnv';
+import { deliver as send } from './delivery';
+
+const api = Object.getPrototypeOf(new Stripe(testEnv.STRIPE_SECRET_KEY).checkout.sessions);
+
+/**
+ * Stripe Checkout in memory. It keeps the one rule the application relies on: a session is open,
+ * complete or expired, and only an open one can be paid or expired.
+ */
+export const fakeStripe = () => {
+  const sessions = new Map<string, any>();
+  const mustBeOpen = (id: string) => {
+    const session = sessions.get(id);
+    if (session?.status !== 'open') throw new Error(`Only open sessions can change: ${id} is ${session?.status}`);
+    return session;
+  };
+
+  const create = vi.spyOn(api, 'create').mockImplementation((async (params: any) => {
+    await new Promise((resolve) => setTimeout(resolve, 20)); // a network call: lets requests overlap
+    const id = `cs_${randomUUID()}`;
+    const amount_total = params.line_items.reduce((sum: number, line: any) => sum + line.price_data.unit_amount, 0);
+    const session = {
+      id, object: 'checkout.session', status: 'open', payment_status: 'unpaid', payment_intent: null,
+      currency: 'inr', amount_total, metadata: params.metadata, url: `https://stripe.test/${id}`,
+    };
+    sessions.set(id, session);
+    return { ...session };
+  }) as any);
+  const expire = vi.spyOn(api, 'expire').mockImplementation((async (id: string) => {
+    mustBeOpen(id).status = 'expired';
+  }) as any);
+  vi.spyOn(api, 'retrieve').mockImplementation((async (id: string) => ({ ...sessions.get(id) })) as any);
+
+  return {
+    sessions, create, expire,
+    open: () => [...sessions.values()].filter((session) => session.status === 'open'),
+    /** The student pays on Stripe's page. Returns the event Stripe then sends. */
+    pay: (url: string) => {
+      const session = mustBeOpen(url.split('/').pop()!);
+      Object.assign(session, session.amount_total
+        ? { status: 'complete', payment_status: 'paid', payment_intent: `pi_${randomUUID()}` }
+        : { status: 'complete', payment_status: 'no_payment_required' });
+      return event(session);
+    },
+  };
+};
+
+export const event = (session: any, type = 'checkout.session.completed') =>
+  ({ id: `evt_${randomUUID()}`, object: 'event', type, data: { object: { ...session } } });
+
+/** Delivers an event as Stripe does: signed, over HTTP. */
+export const deliver = (body: object) => send(JSON.stringify(body));

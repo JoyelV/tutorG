@@ -6,7 +6,8 @@ dotenv.config();
 
 const envSchema = z.object({
     PORT: z.string().transform(Number),
-    MONGO_URI: z.string().url(),
+    // Not `.url()`, which refuses the address of a replica set: it lists several hosts.
+    MONGO_URI: z.string().regex(/^mongodb(\+srv)?:\/\/.+/),
     JWT_SECRET: z.string().min(1),
     JWT_REFRESH_SECRET: z.string().min(1),
     CLIENT_URL: z.string().url().default('http://localhost:3000'),

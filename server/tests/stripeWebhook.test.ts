@@ -5,36 +5,34 @@ import CartModel from '../models/Cart';
 import Course from '../models/Course';
 import Instructor from '../models/Instructor';
 import orderModel from '../models/Orders';
+import StripeEvent from '../models/StripeEvent';
 import { logger } from '../utils/logger';
+import { query } from './helpers/accounts';
 import { testEnv } from './helpers/testEnv';
 import {
   CHECKOUT_ID, COURSE_ID, STUDENT_ID, TUTOR_ID, checkoutCompleted, coursePurchase, instructorPayout, sign,
 } from './helpers/stripeEvents';
 
-const tutor = { _id: TUTOR_ID, currentBalance: 100, earnings: 0, totalWithdrawals: 0, transactions: [], save: vi.fn() };
+vi.mock('../utils/transaction', () => ({ inTransaction: (work: any) => work(null) }));
 
-const order = (_id: string, amount: number, courseId = COURSE_ID) =>
-  ({ _id, studentId: STUDENT_ID, courseId, tutorId: TUTOR_ID, amount, status: 'pending' });
+const order = { _id: 'order-1', studentId: STUDENT_ID, courseId: COURSE_ID, tutorId: TUTOR_ID, amount: 500, status: 'pending' };
 let orders: any[];
 
-/** Replaces every database call the webhook can make, so a test can assert none happened. */
+/**
+ * Replaces every database call the webhook can make, so a test can assert none happened.
+ * What a valid payment changes is tested in tests/integration, against a real database.
+ */
 const mockDatabase = () => ({
-  findCourse: vi.spyOn(Course, 'findById').mockResolvedValue({
-    _id: COURSE_ID, title: 'Test course', courseFee: 500, instructorId: TUTOR_ID,
-  } as any),
-  enrol: vi.spyOn(Course, 'findByIdAndUpdate').mockResolvedValue({} as any),
-  findOrders: vi.spyOn(orderModel, 'find').mockImplementation((async () => orders) as any),
-  // Behaves like the database: only an order that is still pending is changed.
-  claimOrder: vi.spyOn(orderModel, 'findOneAndUpdate').mockImplementation((async (filter: any, update: any) => {
-    const order = orders.find((o) => o._id === filter._id && o.status === filter.status);
-    return order ? Object.assign(order, update) : null;
-  }) as any),
-  releaseOrder: vi.spyOn(orderModel, 'updateOne').mockImplementation((async (filter: any, update: any) =>
-    Object.assign(orders.find((o) => o._id === filter._id)!, update)) as any),
-  updateOrders: vi.spyOn(orderModel, 'updateMany').mockResolvedValue({} as any),
-  findTutor: vi.spyOn(Instructor, 'findById').mockResolvedValue(tutor as any),
-  findTutorByEmail: vi.spyOn(Instructor, 'findOne').mockResolvedValue(tutor as any),
-  clearCart: vi.spyOn(CartModel, 'findOneAndDelete').mockResolvedValue(null as any),
+  findEvent: vi.spyOn(StripeEvent, 'exists').mockReturnValue(query(null)),
+  recordEvent: vi.spyOn(StripeEvent, 'create').mockResolvedValue([] as any),
+  findOrders: vi.spyOn(orderModel, 'find').mockImplementation(() => query(orders)),
+  findOwned: vi.spyOn(orderModel, 'exists').mockReturnValue(query(null)),
+  updateOrder: vi.spyOn(orderModel, 'updateOne').mockReturnValue(query({ matchedCount: 1 })),
+  updateOrders: vi.spyOn(orderModel, 'updateMany').mockReturnValue(query({ matchedCount: 1 })),
+  enrol: vi.spyOn(Course, 'findByIdAndUpdate').mockReturnValue(query({ title: 'Test course' })),
+  credit: vi.spyOn(Instructor, 'updateOne').mockReturnValue(query({ matchedCount: 1 })),
+  findTutorByEmail: vi.spyOn(Instructor, 'findOne').mockReturnValue(query(null)),
+  clearCart: vi.spyOn(CartModel, 'deleteOne').mockReturnValue(query({})),
 });
 
 let db: ReturnType<typeof mockDatabase>;
@@ -47,13 +45,10 @@ const send = (body: string, signature?: string, contentType = 'application/json'
 
 const expectNothingWritten = () => {
   for (const call of Object.values(db)) expect(call).not.toHaveBeenCalled();
-  expect(tutor.save).not.toHaveBeenCalled();
 };
 
 beforeEach(() => {
-  orders = [order('order-1', 500)];
-  tutor.currentBalance = 100;
-  tutor.save = vi.fn().mockResolvedValue(undefined);
+  orders = [order];
   db = mockDatabase();
 });
 
@@ -141,8 +136,7 @@ describe('POST /stripe-webhook: signed but malformed events', () => {
 
 describe('POST /stripe-webhook: payments that do not match a pending order', () => {
   const expectNothingFulfilled = () => {
-    for (const call of [db.claimOrder, db.enrol, db.clearCart, tutor.save]) expect(call).not.toHaveBeenCalled();
-    expect(tutor.currentBalance).toBe(100);
+    for (const call of [db.recordEvent, db.updateOrder, db.enrol, db.clearCart, db.credit]) expect(call).not.toHaveBeenCalled();
   };
   const refused = async (event: object) => {
     const payload = JSON.stringify(event);
@@ -158,9 +152,14 @@ describe('POST /stripe-webhook: payments that do not match a pending order', () 
     ['no amount', { amount_total: null }],
     ['another currency', { currency: 'usd' }],
     ['no payment', { payment_status: 'unpaid' }],
+    ['an amount said to need no payment', { payment_status: 'no_payment_required' }],
   ])('refuses %s', (_name, session) => refused(coursePurchase(session)));
 
   it('refuses a checkout with no saved order', () => { orders = []; return refused(coursePurchase()); });
+  it('refuses another session than the one opened for the checkout', () => {
+    orders = [{ ...order, sessionId: 'cs_original' }];
+    return refused(coursePurchase());
+  });
   it('refuses a session without a checkout id, such as one opened by the old version', () =>
     refused(checkoutCompleted({ type: 'course_purchase', cartItems: JSON.stringify([{ courseId: COURSE_ID, studentId: STUDENT_ID }]) })));
 });
@@ -171,58 +170,16 @@ describe('POST /stripe-webhook: valid signed events', () => {
     return send(payload, sign(payload));
   };
 
-  it('completes the pending order of the checkout', async () => {
-    const res = await deliver();
-    expect(res.status).toBe(200);
+  it('fulfils the orders of the checkout and records the event', async () => {
+    expect((await deliver()).status).toBe(200);
     expect(db.findOrders).toHaveBeenCalledWith({ checkoutId: CHECKOUT_ID });
-    expect(orders[0]).toMatchObject({ status: 'completed', sessionId: 'cs_test_1', amount: 500 });
-    expect(db.enrol).toHaveBeenCalledWith(COURSE_ID, { $addToSet: { students: STUDENT_ID } });
-    expect(db.clearCart).toHaveBeenCalledWith({ user: STUDENT_ID, course: COURSE_ID });
-    expect(tutor.currentBalance).toBe(200);
-    expect(tutor.save).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the price agreed at checkout when the course fee changes before payment', async () => {
-    db.findCourse.mockResolvedValue({ _id: COURSE_ID, title: 'Test course', courseFee: 9000, instructorId: TUTOR_ID } as any);
-    expect((await deliver()).status).toBe(200);
-    expect(orders[0].amount).toBe(500);
-    expect(tutor.currentBalance).toBe(200);
-  });
-
-  it('adds decimal amounts exactly and credits both courses of one instructor', async () => {
-    orders = [order('order-1', 19.99), order('order-2', 0.1, '2'.repeat(24))];
-    tutor.currentBalance = 0.1 + 0.2; // 0.30000000000000004, left by older sums
-    expect((await deliver(coursePurchase({ amount_total: 2009 }))).status).toBe(200);
-    expect(tutor.currentBalance).toBe(4.32); // 0.30 + 4.00 + 0.02
-    expect(orders.map((o) => o.status)).toEqual(['completed', 'completed']);
-  });
-
-  it('completes a free order', async () => {
-    orders = [order('order-1', 0)];
-    expect((await deliver(coursePurchase({ amount_total: 0, payment_status: 'no_payment_required' }))).status).toBe(200);
-    expect(orders[0].status).toBe('completed');
-    expect(tutor.currentBalance).toBe(100);
-  });
-
-  it('does not credit the instructor again when Stripe repeats the event', async () => {
-    await deliver();
-    expect((await deliver()).status).toBe(200);
-    expect(tutor.currentBalance).toBe(200);
-  });
-
-  it('lets a failed delivery be retried', async () => {
-    db.enrol.mockRejectedValueOnce(new Error('database down'));
-    expect((await deliver()).status).toBe(500);
-    expect(orders[0].status).toBe('pending');
-    expect(tutor.currentBalance).toBe(100);
-    expect((await deliver()).status).toBe(200);
-    expect(tutor.currentBalance).toBe(200);
+    for (const call of [db.recordEvent, db.updateOrder, db.enrol, db.clearCart, db.credit]) expect(call).toHaveBeenCalledTimes(1);
   });
 
   it('marks unpaid orders expired when Stripe closes the session', async () => {
     expect((await deliver({ ...coursePurchase(), type: 'checkout.session.expired' })).status).toBe(200);
-    expect(db.updateOrders).toHaveBeenCalledWith({ checkoutId: CHECKOUT_ID, status: 'pending' }, { status: 'expired' });
-    expect(db.claimOrder).not.toHaveBeenCalled();
+    expect(db.updateOrders).toHaveBeenCalledWith({ checkoutId: CHECKOUT_ID, status: 'pending' }, { status: 'expired', holdsCourse: false });
+    expect(db.updateOrder).not.toHaveBeenCalled();
   });
 
   it('accepts a JSON content type with a charset', async () => {
@@ -260,7 +217,6 @@ describe('payouts are disabled', () => {
 
     expect(res.status).toBe(200); // acknowledged, so Stripe does not retry for days
     expectNothingWritten();
-    expect(tutor.currentBalance).toBe(100);
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('cs_test_1'));
   });
 });

@@ -1,7 +1,8 @@
 import { Request, Response } from "express";
 import Stripe from "stripe";
 import { stripe } from "../config/stripe";
-import { completeCheckout, expireCheckout, startCheckout } from "../services/checkoutService";
+import { startCheckout } from "../services/checkoutService";
+import { completeCheckout, expireCheckout } from "../services/fulfilmentService";
 import { logger } from '../utils/logger';
 import { asyncHandler } from "../utils/asyncHandler";
 import { AppError } from "../utils/AppError";
@@ -64,7 +65,7 @@ export const handleStripeWebhook = asyncHandler(async (req: Request, res: Respon
       // acknowledged (a retry would not help) and logged for a manual refund.
       logger.error(`Payouts are disabled: ignored completed payout session ${session.id}`);
     } else if (flowType === 'course_purchase') {
-      await completeCheckout(session);
+      await completeCheckout(event, session);
     } else {
       logger.warn(`Unknown flow type: ${flowType}`);
     }
