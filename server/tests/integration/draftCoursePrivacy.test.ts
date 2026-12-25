@@ -1,3 +1,4 @@
+import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import app from '../../app';
@@ -6,6 +7,7 @@ import Course from '../../models/Course';
 import Lesson from '../../models/Lesson';
 import Session from '../../models/Session';
 import { bearer, sessionOf } from '../helpers/accounts';
+import { testEnv } from '../helpers/testEnv';
 import { asTutor, connect, disconnect, insertOrder, newCourse, newId, newStudent, newTutor } from './helpers/database';
 
 // H-4: an unpublished (draft / rejected / back-in-review) course must not be readable by id by
@@ -154,6 +156,42 @@ describe('related and feedback endpoints do not leak drafts', () => {
 
     expect((await request(app).get(`/api/user/feedbacks/${draft}`)).status).toBe(404);
     expect((await request(app).get(`/api/user/feedbacks/${published}`)).status).toBe(200);
+  });
+});
+
+describe('identifyCaller never trusts an invalid token for private-course access', () => {
+  const b64url = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+
+  it('keeps a draft hidden (404) for malformed, expired, wrong-secret, alg-none and unknown-session tokens', async () => {
+    const tutor = await newTutor();
+    const draft = await newDraftCourse(tutor);
+    const ownerSid = `session-${tutor}`; // the genuine owner's session id
+
+    // Every one of these is an invalid bearer token that names the owner's session (or garbage).
+    // None may be accepted as the owner: the draft must stay 404.
+    const badTokens: Record<string, string> = {
+      malformed: 'not-a-real-jwt',
+      expired: jwt.sign({ sid: ownerSid }, testEnv.JWT_SECRET, { algorithm: 'HS256', expiresIn: '-1s' }),
+      wrongSecret: jwt.sign({ sid: ownerSid }, 'a-completely-different-secret', { algorithm: 'HS256' }),
+      algNone: `${b64url({ alg: 'none', typ: 'JWT' })}.${b64url({ sid: ownerSid })}.`,
+      unknownSession: jwt.sign({ sid: 'session-000000000000000000000000' }, testEnv.JWT_SECRET, { algorithm: 'HS256' }),
+    };
+
+    for (const [label, token] of Object.entries(badTokens)) {
+      const res = await getCourse(draft, { Authorization: `Bearer ${token}` });
+      expect(res.status, `${label} token must not establish the owner's identity`).toBe(404);
+    }
+
+    // Control: the genuine owner token DOES grant access, proving the draft itself is reachable
+    // and that the 404s above are the token being rejected, not the course being missing.
+    expect((await getCourse(draft, asTutor(tutor))).status).toBe(200);
+  });
+
+  it('still serves a published course anonymously even when a garbage token is sent', async () => {
+    const tutor = await newTutor();
+    const course = await newCourse(tutor);
+    const res = await getCourse(course, { Authorization: 'Bearer garbage.token.value' });
+    expect(res.status).toBe(200);
   });
 });
 
