@@ -129,11 +129,13 @@ export const getPublicInstructorData = asyncHandler(async (
 });
 
 export const getIndividualCourses = asyncHandler(async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   const { courseId } = req.params;
-  const course = await courseService.getIndividualCourse(courseId);
+  // identifyCaller (optional auth) may have set the viewer; a published course is public, while a
+  // draft is visible only to its owner, an admin or a buyer.
+  const course = await courseService.getIndividualCourse(courseId, { userId: req.userId, role: req.role });
   res.status(200).json(new ApiResponse(200, course));
 });
 

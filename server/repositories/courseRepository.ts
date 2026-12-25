@@ -72,7 +72,9 @@ export class CourseRepository {
   }
 
   async findInstructorCourses(instructorId: string): Promise<Lean<ICourse>[]> {
-    return (await Course.find({ instructorId, status: 'published' }).lean().exec()) as unknown as Lean<ICourse>[];
+    // Public listing of an instructor's courses: only published AND approved ones, matching the
+    // main catalogue filter, so an unapproved course is never listed to the public.
+    return (await Course.find({ instructorId, status: 'published', isApproved: true }).lean().exec()) as unknown as Lean<ICourse>[];
   }
 
   async findAllCourses(

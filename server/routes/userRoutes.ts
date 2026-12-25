@@ -180,7 +180,7 @@ router.get('/courses', getCourses);
 router.get('/related/:courseId', getRelatedCourses);
 router.get('/courses/recent', getRecentlyAddedCourses);
 router.get('/categories', getCategories);
-router.get('/courses/:courseId', getIndividualCourses);
+router.get('/courses/:courseId', identifyCaller, getIndividualCourses);
 router.get('/view-lessons/:courseId', identifyCaller, getCurriculum);
 router.get('/dashboard/course-stats', student, getStudentCourseSummary);
 router.get('/courses-enrolled/:courseId', student, getIndividualCourseData);

@@ -40,6 +40,38 @@ export class CourseService {
     }
   }
 
+  /** A course the public may see: it is both published and approved. A draft, a rejected course,
+   * or one that has gone back to review is NOT publicly visible. */
+  private static isPubliclyVisible(course: Pick<ICourse, 'status' | 'isApproved'>): boolean {
+    return course.status === 'published' && course.isApproved === true;
+  }
+
+  /** Who may see a course that is not publicly visible: the owning instructor, an admin, or a
+   * student who already purchased it (so a buyer keeps access after a course returns to review).
+   * Everyone else is answered 404, so a private draft cannot be told apart from a nonexistent id. */
+  private async canAccessUnlisted(course: ICourse, viewer: Viewer): Promise<boolean> {
+    if (!viewer.userId) return false;
+    if (viewer.role === 'admin') return true;
+    if (viewer.role === 'instructor') return course.instructorId.toString() === viewer.userId;
+    if (viewer.role === 'user') return this.courseRepository.isEnrolled(String((course as any)._id), viewer.userId);
+    return false;
+  }
+
+  /** Loads a course by id and enforces visibility. Anyone not allowed to see it gets 404 — the
+   * same answer as for an id that does not exist — so unpublished drafts cannot be probed by id. */
+  private async getVisibleCourse(courseId: string, viewer: Viewer): Promise<ICourse> {
+    const course = mongoose.isValidObjectId(courseId)
+      ? await this.courseRepository.findIndividualCourse(courseId)
+      : null;
+    if (!course) {
+      throw new AppError(404, 'Course not found');
+    }
+    if (!CourseService.isPubliclyVisible(course) && !(await this.canAccessUnlisted(course, viewer))) {
+      throw new AppError(404, 'Course not found');
+    }
+    return course;
+  }
+
   /** Buyers, the course owner and admins see lesson content. Everyone else sees the outline. */
   private async canViewContent(courseId: string, viewer: Viewer): Promise<boolean> {
     if (!viewer.userId) return false;
@@ -50,6 +82,9 @@ export class CourseService {
   }
 
   async getCurriculum(courseId: string, viewer: Viewer): Promise<any[]> {
+    // A draft's curriculum (even just the outline) must not leak: gate on visibility first, so an
+    // unpublished course is 404 for anyone but its owner, an admin, or a student who bought it.
+    await this.getVisibleCourse(courseId, viewer);
     const lessons = await this.getLessonsByCourseId(courseId);
     if (await this.canViewContent(courseId, viewer)) return lessons;
     return lessons.map(({ lessonVideo, lessonPdf, ...outline }) => outline);
@@ -122,9 +157,13 @@ export class CourseService {
   }
 
   async getRelatedCourses(courseId: string): Promise<ICourse[]> {
-    const course = await this.courseRepository.findCourseById(courseId);
-    if (!course) {
-      throw new Error('Course not found');
+    const course = mongoose.isValidObjectId(courseId)
+      ? await this.courseRepository.findCourseById(courseId)
+      : null;
+    // "Related courses" is a public discovery rail. Only a publicly visible course has one; for an
+    // unpublished or nonexistent id the answer is the same 404, so drafts cannot be probed here.
+    if (!course || !CourseService.isPubliclyVisible(course)) {
+      throw new AppError(404, 'Course not found');
     }
 
     return await this.courseRepository.findRelatedCourses(
@@ -189,9 +228,13 @@ export class CourseService {
   }
 
   async getCourseWithFeedbacks(courseId: string): Promise<IPopulatedCourseFeedback> {
-    const course = await this.courseRepository.findCourseWithFeedbacks(courseId);
-    if (!course) {
-      throw new Error('Course not found');
+    const course = mongoose.isValidObjectId(courseId)
+      ? await this.courseRepository.findCourseWithFeedbacks(courseId)
+      : null;
+    // The public reviews page exists only for a publicly visible course; otherwise 404, so a
+    // draft's title (or the fact it exists) is not revealed through its feedback endpoint.
+    if (!course || !CourseService.isPubliclyVisible(course)) {
+      throw new AppError(404, 'Course not found');
     }
 
     return {
@@ -230,12 +273,11 @@ export class CourseService {
     return { _id, username, email, role, image, averageRating, numberOfRatings };
   }
 
-  async getIndividualCourse(courseId: string): Promise<ICourse> {
-    const course = await this.courseRepository.findIndividualCourse(courseId);
-    if (!course) {
-      throw new Error('Course not found');
-    }
-    return course;
+  /** The public course-detail page. A published, approved course is visible to anyone; an
+   * unpublished one only to its owner, an admin or a buyer. Everyone else gets 404, so draft
+   * courses cannot be read, or even distinguished from nonexistent ids, by guessing ids. */
+  async getIndividualCourse(courseId: string, viewer: Viewer = {}): Promise<ICourse> {
+    return this.getVisibleCourse(courseId, viewer);
   }
 
   /**

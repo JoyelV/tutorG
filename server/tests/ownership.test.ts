@@ -157,7 +157,9 @@ describe('cart and wishlist act for the logged-in student', () => {
 describe('course content needs a purchase', () => {
   const enrolled = (value: boolean) => vi.spyOn(Orders, 'exists').mockReturnValue(query(value ? { _id: LESSON } : null));
   beforeEach(() => {
-    vi.spyOn(Course, 'findById').mockReturnValue(query(course));
+    // A published, approved course: visitors and non-buyers may see its outline (but not the
+    // video/PDF). Draft-course privacy is covered in tests/integration/draftCoursePrivacy.
+    vi.spyOn(Course, 'findById').mockReturnValue(query({ ...course, status: 'published', isApproved: true }));
     vi.spyOn(Lesson, 'find').mockReturnValue(query([lesson]));
   });
 

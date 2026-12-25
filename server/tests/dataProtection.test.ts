@@ -79,7 +79,7 @@ describe('public endpoints', () => {
   });
 
   it('course feedback does not reveal reviewers\' email addresses', async () => {
-    vi.spyOn(Course, 'findById').mockReturnValue(query({ _id: COURSE, title: 'Node' }));
+    vi.spyOn(Course, 'findById').mockReturnValue(query({ _id: COURSE, title: 'Node', status: 'published', isApproved: true }));
     vi.spyOn(Feedback, 'find').mockReturnValue(query([
       { userId: { _id: ids.student, username: 'student', email: 'student@example.test' }, rating: 5, feedback: 'good' },
     ]));
