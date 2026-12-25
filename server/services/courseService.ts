@@ -11,6 +11,64 @@ interface Viewer {
   role?: Role;
 }
 
+/** The course fields safe to expose on public (unauthenticated) endpoints. Built by allow-list,
+ * so internal or private data (the enrolled-student id list, the approval history, the checkout
+ * counter) is never returned to the public. The enrolment figure is given as a count only. */
+export interface PublicCourse {
+  _id: unknown;
+  title: string;
+  subtitle: string;
+  category: string;
+  subCategory?: string;
+  language?: string;
+  level: string;
+  duration: number;
+  courseFee: number;
+  thumbnail: string;
+  trailer: string;
+  description: string;
+  learningPoints: string;
+  targetAudience: string;
+  requirements: string;
+  instructorId: unknown;
+  status: string;
+  createdAt: Date;
+  averageRating: number;
+  reviewCount: number;
+  isApproved: boolean;
+  studentsCount: number;
+}
+
+/** Escapes regex metacharacters so a search term is matched literally, never interpreted as a
+ * pattern (an unescaped `(` or `[` throws, and a crafted pattern is a search-injection / DoS). */
+const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const toPublicCourse = (course: any): PublicCourse => ({
+  _id: course._id,
+  title: course.title,
+  subtitle: course.subtitle,
+  category: course.category,
+  subCategory: course.subCategory,
+  language: course.language,
+  level: course.level,
+  duration: course.duration,
+  courseFee: course.courseFee,
+  thumbnail: course.thumbnail,
+  trailer: course.trailer,
+  description: course.description,
+  learningPoints: course.learningPoints,
+  targetAudience: course.targetAudience,
+  requirements: course.requirements,
+  instructorId: course.instructorId,
+  status: course.status,
+  createdAt: course.createdAt,
+  averageRating: course.averageRating ?? 0,
+  reviewCount: course.reviewCount ?? 0,
+  isApproved: course.isApproved,
+  // Enrolment as a count, never the student ids themselves.
+  studentsCount: Array.isArray(course.students) ? course.students.length : 0,
+});
+
 export class CourseService {
   private courseRepository: CourseRepository;
 
@@ -121,7 +179,7 @@ export class CourseService {
     categoryFilter: string,
     sortOption: string
   ): Promise<{
-    courses: ICourse[];
+    courses: PublicCourse[];
     total: number;
     totalPages: number;
     currentPage: number;
@@ -131,7 +189,7 @@ export class CourseService {
       isApproved: true,
     };
 
-    if (searchTerm) query.title = new RegExp(searchTerm, 'i');
+    if (searchTerm) query.title = new RegExp(escapeRegExp(searchTerm), 'i');
     if (categoryFilter && categoryFilter !== 'All Courses')
       query.category = categoryFilter;
 
@@ -149,14 +207,14 @@ export class CourseService {
     );
 
     return {
-      courses,
+      courses: courses.map(toPublicCourse),
       total,
       totalPages: Math.ceil(total / limit),
       currentPage: page,
     };
   }
 
-  async getRelatedCourses(courseId: string): Promise<ICourse[]> {
+  async getRelatedCourses(courseId: string): Promise<PublicCourse[]> {
     const course = mongoose.isValidObjectId(courseId)
       ? await this.courseRepository.findCourseById(courseId)
       : null;
@@ -166,22 +224,25 @@ export class CourseService {
       throw new AppError(404, 'Course not found');
     }
 
-    return await this.courseRepository.findRelatedCourses(
+    const related = await this.courseRepository.findRelatedCourses(
       course.category,
       courseId,
       5
     );
+    return related.map(toPublicCourse);
   }
 
-  async getRecentlyAddedCourses(): Promise<ICourse[]> {
-    return await this.courseRepository.findRecentlyAddedCourses();
+  async getRecentlyAddedCourses(): Promise<PublicCourse[]> {
+    const courses = await this.courseRepository.findRecentlyAddedCourses();
+    return courses.map(toPublicCourse);
   }
 
-  async getInstructorCourses(instructorId: string): Promise<ICourse[]> {
+  async getInstructorCourses(instructorId: string): Promise<PublicCourse[]> {
     if (!instructorId) {
       throw new Error('Instructor ID is required');
     }
-    return await this.courseRepository.findInstructorCourses(instructorId);
+    const courses = await this.courseRepository.findInstructorCourses(instructorId);
+    return courses.map(toPublicCourse);
   }
 
   async getCourseDatas(page: number, limit: number): Promise<{
@@ -267,17 +328,18 @@ export class CourseService {
     return user;
   }
 
-  /** The fields the public course page shows. The full record holds balances and transactions. */
+  /** The fields the public course page shows. The full record holds the email, balances and
+   * transactions; none of those is exposed here (email is private contact data, not public). */
   async getPublicInstructorData(instructorId: string) {
-    const { _id, username, email, role, image, averageRating, numberOfRatings } = await this.getInstructorData(instructorId);
-    return { _id, username, email, role, image, averageRating, numberOfRatings };
+    const { _id, username, role, image, averageRating, numberOfRatings } = await this.getInstructorData(instructorId);
+    return { _id, username, role, image, averageRating, numberOfRatings };
   }
 
   /** The public course-detail page. A published, approved course is visible to anyone; an
    * unpublished one only to its owner, an admin or a buyer. Everyone else gets 404, so draft
    * courses cannot be read, or even distinguished from nonexistent ids, by guessing ids. */
-  async getIndividualCourse(courseId: string, viewer: Viewer = {}): Promise<ICourse> {
-    return this.getVisibleCourse(courseId, viewer);
+  async getIndividualCourse(courseId: string, viewer: Viewer = {}): Promise<PublicCourse> {
+    return toPublicCourse(await this.getVisibleCourse(courseId, viewer));
   }
 
   /**

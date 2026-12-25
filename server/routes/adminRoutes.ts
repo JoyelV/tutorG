@@ -23,7 +23,7 @@ import { validate } from '../middlewares/validate';
 import { limitByIp } from '../middlewares/rateLimiter';
 import { HOUR, MINUTE } from '../services/attemptLimiter';
 import { forgotPasswordSchema, loginSchema, resetPasswordSchema } from '../validations/authSchema';
-import { changeEmailSchema, confirmEmailSchema, updateAdminProfileSchema, updatePasswordSchema } from '../validations/userSchema';
+import { addTutorSchema, changeEmailSchema, confirmEmailSchema, updateAdminProfileSchema, updatePasswordSchema } from '../validations/userSchema';
 import { OrderController } from "../controllers/orderController";
 
 const router = Router();
@@ -52,7 +52,7 @@ router.get('/users', getAllUsers);
 router.get('/instructors', getAllInstructors);
 router.patch('/users/:userId', toggleUserStatus);
 router.patch('/instructors/:tutorId', toggleTutorStatus);
-router.post('/add-tutor', uploadSingleImage('image'), addTutors);
+router.post('/add-tutor', uploadSingleImage('image'), validate(addTutorSchema), addTutors);
 
 //Category Management
 router.get('/categories', getCategoriesPagination);

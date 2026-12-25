@@ -8,4 +8,8 @@ const ratingSchema = new Schema({
     createdAt: { type: Date, default: Date.now },
 });
 
+// One rating per (student, instructor). Enforced at the database so concurrent submissions cannot
+// each insert a row and inflate the average (M-2); the service's pre-check handles the common case.
+ratingSchema.index({ userId: 1, instructorId: 1 }, { unique: true });
+
 export default model('Rating', ratingSchema);

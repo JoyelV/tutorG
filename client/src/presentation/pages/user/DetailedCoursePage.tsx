@@ -129,7 +129,7 @@ const CoursePage = () => {
               duration={courseData.duration}
               level={courseData.level}
               language={courseData.language}
-              students={courseData.students}
+              students={courseData.studentsCount}
               subtitleLanguage="English"
             />
           </div>

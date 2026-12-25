@@ -13,7 +13,7 @@ interface Course {
   courseFee: string;
   thumbnail: string;
   averageRating: string;
-  students: string;
+  studentsCount: number;
   level:string;
 }
 
@@ -100,7 +100,7 @@ const RelatedCourses: React.FC<RelatedCoursesProps> = ({ courseId }) => {
                 </div>
                 <div>
                   <span className="text-right text-gray-500 font-semibold">
-                    {course.students.length} students
+                    {course.studentsCount} students
                   </span>
                 </div>
               </div>

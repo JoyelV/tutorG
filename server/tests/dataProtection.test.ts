@@ -71,11 +71,12 @@ describe('password hashes never leave the server', () => {
 });
 
 describe('public endpoints', () => {
-  it('instructor data has exactly the fields the public page shows', async () => {
+  it('instructor data has exactly the fields the public page shows, and no email', async () => {
     const res = await request(app).get(`/api/user/instructorData/${ids.tutor}`);
     expect(res.status).toBe(200);
+    // email is private contact data and must not appear in a public projection (M-7).
     expect(Object.keys(res.body.data).sort())
-      .toEqual(['_id', 'averageRating', 'email', 'numberOfRatings', 'role', 'username']);
+      .toEqual(['_id', 'averageRating', 'numberOfRatings', 'role', 'username']);
   });
 
   it('course feedback does not reveal reviewers\' email addresses', async () => {
@@ -129,7 +130,8 @@ describe('protected fields cannot be written by their owner', () => {
     const update = mockUpdates(Instructor, accounts.instructors);
     const form = {
       username: 'renamed', phone: '9876543210', address: { line1: 'a', line2: 'b' },
-      about: 'About', website: 'https://w.test', facebook: 'f', twitter: 't', linkedin: 'l', instagram: 'i', github: 'g',
+      about: 'About', website: 'https://w.test', facebook: 'https://facebook.com/t', twitter: 'https://twitter.com/t',
+      linkedin: 'https://linkedin.com/in/t', instagram: 'https://instagram.com/t', github: 'https://github.com/t',
       gender: 'female', dob: '1990-01-01', image: 'https://img.test/a.png',
     };
     expect((await request(app).put('/api/instructor/profile').set(as.tutor()).send(form)).status).toBe(200);

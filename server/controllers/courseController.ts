@@ -23,26 +23,31 @@ export const createCourse = asyncHandler(async (
   );
 });
 
+const MAX_PAGE_SIZE = 50;
+
+/** A query value is only trusted as a string; an array or object (e.g. `filter[a]=1`) is ignored. */
+const asQueryString = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+/** Clamp a pagination value to a sane positive integer, so a negative, huge, or non-numeric input
+ * cannot drive an unbounded fetch or a negative skip (which throws deep in the driver). */
+const clampInt = (value: unknown, fallback: number, min: number, max: number): number => {
+  const n = Math.floor(Number(value));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+};
+
 export const getCourses = asyncHandler(async (
   req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
-  const {
-    page = '1',
-    limit = '10',
-    searchTerm = '',
-    filter = '',
-    sortOption = '',
-  } = req.query;
+  const page = clampInt(req.query.page, 1, 1, Number.MAX_SAFE_INTEGER);
+  const limit = clampInt(req.query.limit, 10, 1, MAX_PAGE_SIZE);
+  const searchTerm = asQueryString(req.query.searchTerm).slice(0, 100);
+  const filter = asQueryString(req.query.filter);
+  const sortOption = asQueryString(req.query.sortOption);
 
-  const result = await courseService.getCourses(
-    Number(page),
-    Number(limit),
-    searchTerm as string,
-    filter as string,
-    sortOption as string
-  );
+  const result = await courseService.getCourses(page, limit, searchTerm, filter, sortOption);
 
   res.status(200).json(new ApiResponse(200, result));
 });

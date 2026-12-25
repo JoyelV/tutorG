@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { courseService } from "../../../infrastructure/api/courseService";
+import { safeHttpHref } from "../../../utils/safeUrl";
 import FacebookIcon from "@mui/icons-material/Facebook";
 import InstagramIcon from "@mui/icons-material/Instagram";
 import TwitterIcon from "@mui/icons-material/Twitter";
@@ -117,7 +118,7 @@ const ProfileSection: React.FC<ProfileSectionProps> = ({ instructorId }) => {
         {/* Right Section */}
         <div className="flex flex-col items-center sm:items-start space-y-3 sm:space-y-4">
           <a
-            href={instructor.website}
+            href={safeHttpHref(instructor.website)}
             target="_blank"
             rel="noopener noreferrer"
             className="text-blue-500 hover:underline flex items-center space-x-1 text-sm"
@@ -127,11 +128,11 @@ const ProfileSection: React.FC<ProfileSectionProps> = ({ instructorId }) => {
           </a>
           <div className="flex space-x-3 mt-2">
             {[
-              { href: instructor.facebook, Icon: FacebookIcon },
-              { href: instructor.instagram, Icon: InstagramIcon },
-              { href: instructor.twitter, Icon: TwitterIcon },
-              { href: instructor.linkedin, Icon: LinkedInIcon },
-              { href: instructor.github, Icon: GitHubIcon },
+              { href: safeHttpHref(instructor.facebook), Icon: FacebookIcon },
+              { href: safeHttpHref(instructor.instagram), Icon: InstagramIcon },
+              { href: safeHttpHref(instructor.twitter), Icon: TwitterIcon },
+              { href: safeHttpHref(instructor.linkedin), Icon: LinkedInIcon },
+              { href: safeHttpHref(instructor.github), Icon: GitHubIcon },
             ].map(({ href, Icon }, index) => (
               <a
                 key={index}

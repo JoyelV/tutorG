@@ -10,7 +10,7 @@ interface Course {
   courseFee: number;
   thumbnail: string;
   averageRating: number;
-  students: string;
+  studentsCount: number;
 }
 
 interface ImageCardProps {
@@ -98,7 +98,7 @@ const ImageCard: React.FC<ImageCardProps> = ({
                 </div>
                 <div>
                   <span className="text-purple-500 font-medium mr-1">👥</span>
-                  {course.students.length} students
+                  {course.studentsCount} students
                 </div>
               </div>
             </div>

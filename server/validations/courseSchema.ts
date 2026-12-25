@@ -58,6 +58,19 @@ export const updateCourseSchema = z.object({
     }),
 });
 
+/** A course review: a whole-number rating of 1–5 (reject missing, out-of-range and non-numeric),
+ * with optional feedback text. Prevents the inflated/negative averages of M-1. */
+export const courseRatingSchema = z.object({
+    body: z.object({
+        rating: z.coerce
+            .number()
+            .int('Rating must be a whole number')
+            .min(1, 'Rating must be between 1 and 5')
+            .max(5, 'Rating must be between 1 and 5'),
+        feedback: z.string().trim().max(1000).optional(),
+    }),
+});
+
 export const addLessonSchema = z.object({
     body: z.object({
         courseId: z.string().min(1, 'Course ID is required'),

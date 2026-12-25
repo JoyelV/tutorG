@@ -37,7 +37,7 @@ const ImageCard: React.FC = () => {
           courseFee: course.courseFee,
           thumbnail: course.thumbnail,
           rating: course.rating,
-          students: course.students.length,
+          students: course.studentsCount,
         }));
 
         const categoriesData = categoriesResponse.data.map((category: any) => ({

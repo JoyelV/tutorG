@@ -9,7 +9,7 @@ interface Course {
   courseFee: number;
   thumbnail: string;
   averageRating: number;
-  students: string[];
+  studentsCount: number;
 }
 
 const getCategoryColor = (category: string): string => {
@@ -91,7 +91,7 @@ const RecentlyAddedCourses: React.FC = () => {
                     </div>
                     <div>
                       <span className="text-gray-500 font-semibold">
-                        {course.students.length} students
+                        {course.studentsCount} students
                       </span>
                     </div>
                   </div>

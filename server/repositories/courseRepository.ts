@@ -109,7 +109,9 @@ export class CourseRepository {
       await Feedback.findOneAndUpdate(
         { courseId: new Types.ObjectId(courseId), userId: new Types.ObjectId(userId) },
         { rating, feedback },
-        { upsert: true, session }
+        // runValidators: an upsert skips schema validators by default, which let an out-of-range
+        // rating through (M-1). The route also validates the request; this is defence in depth.
+        { upsert: true, session, runValidators: true }
       );
 
       // 2. Recalculate Course Stats

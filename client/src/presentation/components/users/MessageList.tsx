@@ -1,5 +1,6 @@
 import React from 'react';
 import { Box, Typography } from '@mui/material';
+import { safeHttpHref } from '../../../utils/safeUrl';
 
 interface Message {
   sender: string;
@@ -20,8 +21,8 @@ const MessageList: React.FC<Props> = ({ messages }) => (
     {messages.map((message, index) => (
       <Box key={index} m={2}>
         <Typography variant="body1">{message.content}</Typography>
-        {message.mediaUrl && (
-          <a href={message.mediaUrl.url} target="_blank" rel="noopener noreferrer">
+        {message.mediaUrl && safeHttpHref(message.mediaUrl.url) && (
+          <a href={safeHttpHref(message.mediaUrl.url)} target="_blank" rel="noopener noreferrer">
             {message.mediaUrl.type === 'image' ? 'View Image' : 'Download File'}
           </a>
         )}

@@ -27,7 +27,7 @@ interface CourseSidebarProps {
   duration: number;
   level: string;
   language: string;
-  students: [];
+  students: number;
   subtitleLanguage: string;
 }
 
@@ -116,7 +116,7 @@ const CourseSidebar: React.FC<CourseSidebarProps> = ({
         {[
           { label: "Course Duration", icon: faClock, value: `${duration} Months` },
           { label: "Course Level", icon: faSignal, value: level },
-          { label: "Students Enrolled", icon: faUsers, value: students.length },
+          { label: "Students Enrolled", icon: faUsers, value: students },
           { label: "Language", icon: faLanguage, value: language },
           { label: "Subtitle Language", icon: faClosedCaptioning, value: subtitleLanguage },
         ].map((item, index) => (

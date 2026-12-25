@@ -9,7 +9,7 @@ interface Course {
   courseFee: number;
   thumbnail: string;
   averageRating: number;
-  students: string[];
+  studentsCount: number;
 }
 
 interface User {
@@ -119,7 +119,7 @@ const InstructorDetails: React.FC<InstructorDetailsProps> = ({ instructorId }) =
                     <div className="text-yellow-500 font-semibold">
                       ★ {course.averageRating.toFixed(1)}
                     </div>
-                    <div className="text-gray-500">{`${course.students.length} students`}</div>
+                    <div className="text-gray-500">{`${course.studentsCount} students`}</div>
                   </div>
                 </div>
               </div>

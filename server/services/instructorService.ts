@@ -133,7 +133,7 @@ export const getInstructorByIdService = async (instructorId: string) => {
 
   return {
     username: instructor.username,
-    email: instructor.email,
+    // email is private contact data: it is not exposed on this public instructor profile.
     image: instructor.image,
     bio: instructor.bio,
     about: instructor.about,

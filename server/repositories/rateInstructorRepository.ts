@@ -1,6 +1,7 @@
 import RateInstructor from '../models/RateInstructor';
 import Instructor from '../models/Instructor';
 import Orders, { PAID } from '../models/Orders';
+import { isDuplicateKey } from '../utils/transaction';
 
 export class RateInstructorRepository {
   async findInstructorById(instructorId: string) {
@@ -15,14 +16,17 @@ export class RateInstructorRepository {
     return await RateInstructor.findOne({ userId, instructorId });
   }
 
-  async saveRating(userId: string, instructorId: string, rating: number, comment?: string) {
-    const newRating = new RateInstructor({
-      userId,
-      instructorId,
-      rating,
-      comment,
-    });
-    return await newRating.save();
+  /** Inserts the rating. Returns false when this (student, instructor) already has one — including
+   * when a concurrent request inserted it first (the unique index then rejects this one), so the
+   * average can never be inflated by a race. */
+  async saveRating(userId: string, instructorId: string, rating: number, comment?: string): Promise<boolean> {
+    try {
+      await new RateInstructor({ userId, instructorId, rating, comment }).save();
+      return true;
+    } catch (error) {
+      if (isDuplicateKey(error)) return false;
+      throw error;
+    }
   }
 
   async getTotalRatings(instructorId: string) {

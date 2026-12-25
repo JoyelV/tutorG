@@ -27,7 +27,11 @@ export class RateInstructorService {
       return { message: 'You have already rated this instructor'};
     }
 
-    await this.rateInstructorRepository.saveRating(userId, instructorId, rating, comment);
+    const saved = await this.rateInstructorRepository.saveRating(userId, instructorId, rating, comment);
+    if (!saved) {
+      // A concurrent request already recorded this student's rating; do not count it twice.
+      return { message: 'You have already rated this instructor' };
+    }
 
     const totalRatings = await this.rateInstructorRepository.getTotalRatings(instructorId);
     const newAverageRating = totalRatings.reduce((acc, r) => acc + r.rating, 0) / totalRatings.length;
